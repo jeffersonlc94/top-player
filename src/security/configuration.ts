@@ -66,6 +66,7 @@ export function settingsConfiguration(input: unknown): Partial<Settings> {
     }
   for (const k of [
     "retry",
+    "probeLanguages",
     "autoNext",
     "restoreSection",
     "tmdbEnabled",

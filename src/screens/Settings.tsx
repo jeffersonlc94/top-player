@@ -207,6 +207,19 @@ export function SettingsScreen({
               ))}
 
               <label>
+                <input
+                  type="checkbox"
+                  checked={settings.probeLanguages}
+                  onChange={(e) => save({ probeLanguages: e.target.checked })}
+                />{" "}
+                Identificar idiomas pelo painel local
+              </label>
+              <p>
+                Consulta metadados do arquivo no computador quando o AVPlay não
+                informa o idioma. Desative para usar somente as informações do
+                player.
+              </p>
+              <label>
                 Player
                 <TVSelect
                   value={settings.player}
@@ -782,7 +795,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.5.0</h2>
+              <h2>TOP PLAYER 1.6.0</h2>
               <button
                 onClick={() => setNotice(JSON.stringify(performanceSummary()))}
               >

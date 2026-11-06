@@ -17,3 +17,13 @@ Com o painel conectado, abra Configurações → Dispositivo na TV. O QR contém
 O endereço deve usar o IP/nome acessível do computador, não localhost. O computador precisa estar ligado. O painel mostra status, IP e MAC quando informados pelo dispositivo, oferece copiar essas informações e mantém entrada manual com identificador e Device Key; IP/MAC opcionais não substituem a autenticação. Se o Tizen não fornecer MAC, o campo permanece indisponível.
 
 Na versão 1.4.2, a TV mostra Device Key temporária de quatro números (120 segundos). A entrada manual usa esse código e o identificador da TV e exige a mesma confirmação explícita na televisão. São permitidas cinco tentativas por endereço IP a cada dois minutos. A credencial interna de autenticação continua longa e não aparece na interface normal. O indicador verde exige contato bem-sucedido; vermelho indica que não há conexão confirmada.
+
+## FFprobe opcional para idiomas (1.6.0)
+
+No computador do painel, instale um FFprobe confiável e defina `FFPROBE_PATH` com o caminho absoluto. No Windows, o padrão alternativo é `~/.top-player-manager/tools/ffprobe.exe`. Nesta instalação local o executável portátil e sua licença foram colocados nesse diretório; não há FFmpeg/FFprobe na televisão. Binários FFmpeg/FFprobe têm licença própria conforme o build; mantenha a licença junto da instalação. O repositório não redistribui esse executável.
+
+A consulta `POST /api/devices/:id/probe` exige a credencial interna da TV; sessões de celular não podem disparar análises. Recebe a URL original, fonte, duração e descrição das faixas do AVPlay, retornando apenas associações de idioma ao índice do AVPlay. A URL precisa pertencer ao hostname da fonte cadastrada. Todos os acessos à mídia e redirecionamentos passam por validação de endereços públicos e DNS fixado; HTTPS não é rebaixado para HTTP. Não há consulta a serviços externos de análise. O servidor de entrega indicado pelo provedor continua sendo acessado normalmente. Para fontes em redes privadas ou que exigem gateway, a consulta é recusada e a TV mantém as faixas originais.
+
+São aceitos inicialmente contêineres Matroska/WebM, MP4/MOV, MPEG-TS e AVI, condicionados à leitura de metadados e duração. Não há transcodificação. Ausência do executável, falta de acesso, formatos não aceitos ou associação ambígua preservam o comportamento anterior. Falhas ficam em cache por 15 minutos; resultados por uma hora. HTTP na LAN tem a mesma limitação do painel existente; use HTTPS para proteger o tráfego na rede.
+
+Para reverter o recurso, desative Configurações → Player → Identificar idiomas pelo painel local na TV. Isso interrompe novas solicitações e retira os rótulos complementares sem reiniciar o vídeo.

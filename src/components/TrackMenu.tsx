@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Track } from "../player/tracks";
 export function TrackMenu({
   tracks,
+  probeStatus,
   selected,
   enabled,
   delay,
@@ -11,6 +12,7 @@ export function TrackMenu({
   onClose,
 }: {
   tracks: Track[];
+  probeStatus?: string;
   selected: Record<string, number>;
   enabled: boolean;
   delay: number;
@@ -97,12 +99,17 @@ export function TrackMenu({
                 onClick={() => onSelect(t)}
               >
                 {t.label}
+                {t.language &&
+                rows.filter((r) => r.language === t.language).length > 1
+                  ? ` · faixa ${rows.findIndex((r) => r.index === t.index) + 1}`
+                  : ""}
                 {selected[t.type] === t.index && (t.type === "AUDIO" || enabled)
                   ? " ✓"
                   : ""}
               </button>
             ))}
             {!rows.length && <p>Nenhuma faixa disponível neste conteúdo.</p>}
+            {probeStatus && <p className="track-limitation">{probeStatus}</p>}
             {unknown > 0 && (
               <p className="track-limitation">
                 A fonte ou o AVPlay não informou o idioma de {unknown}{" "}

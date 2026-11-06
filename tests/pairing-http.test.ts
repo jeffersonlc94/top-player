@@ -87,6 +87,16 @@ test("pareamento HTTP exige aprovação autenticada da TV e retorna sessão para
         )
       ).status,
     ).toBe(403);
+    expect(
+      (
+        await call(
+          "/api/devices/" + id + "/probe",
+          "POST",
+          {},
+          approved.session,
+        )
+      ).status,
+    ).toBe(403);
     for (let i = 0; i < 4; i++)
       expect(
         (await call("/api/pair-code", "POST", { device: id, code: "0000" }))

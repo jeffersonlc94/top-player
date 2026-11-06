@@ -843,3 +843,183 @@ test("destaque mantém o filme selecionado enquanto a sinopse chega", async ({
   await expect(page.locator(".hero")).toContainText("Sinopse real do destaque");
   await expect(page.locator(".hero h1")).toHaveText("Destaque");
 });
+
+test("idiomas complementares respeitam índices AVPlay e podem ser desligados sem reiniciar o vídeo", async ({
+  page,
+}) => {
+  let queries = 0;
+  await page.route(
+    "https://manager.example/api/devices/*/probe",
+    async (route) => {
+      queries++;
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          origin: "file",
+          bindings: [
+            {
+              type: "AUDIO",
+              index: 9,
+              language: "en",
+              method: "unique-assignment",
+            },
+            {
+              type: "TEXT",
+              index: 12,
+              language: "pt-BR",
+              method: "language-consensus",
+            },
+            {
+              type: "TEXT",
+              index: 19,
+              language: "pt-BR",
+              method: "language-consensus",
+            },
+            {
+              type: "TEXT",
+              index: 25,
+              language: "pt-BR",
+              method: "language-consensus",
+            },
+          ],
+        }),
+      });
+    },
+  );
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.probePlayer = { opens: 0, selected: [], state: "NONE" };
+    w.webapis = {
+      avplay: {
+        open() {
+          w.probePlayer.opens++;
+          w.probePlayer.state = "IDLE";
+        },
+        getState: () => w.probePlayer.state,
+        setDisplayRect() {},
+        setDisplayMethod() {},
+        setListener() {},
+        setBufferingParam() {},
+        prepareAsync(ok: () => void) {
+          w.probePlayer.state = "READY";
+          ok();
+        },
+        play() {
+          w.probePlayer.state = "PLAYING";
+        },
+        pause() {
+          w.probePlayer.state = "PAUSED";
+        },
+        stop() {
+          w.probePlayer.state = "IDLE";
+        },
+        close() {
+          w.probePlayer.state = "NONE";
+        },
+        getCurrentTime: () => 10000,
+        getDuration: () => 1000000,
+        seekTo(_n: number, done: () => void) {
+          done?.();
+        },
+        setSilentSubtitle() {},
+        getTotalTrackInfo: () => [
+          {
+            type: "AUDIO",
+            index: 2,
+            extra_info:
+              '{"language":"por","channels":"2","sample_rate":"48000"}',
+          },
+          {
+            type: "AUDIO",
+            index: 9,
+            extra_info: '{"language":"","channels":"2","sample_rate":"48000"}',
+          },
+          { type: "TEXT", index: 12, extra_info: '{"track_lang":""}' },
+          { type: "TEXT", index: 19, extra_info: '{"track_lang":""}' },
+          { type: "TEXT", index: 25, extra_info: '{"track_lang":""}' },
+        ],
+        setSelectTrack(type: string, index: number) {
+          w.probePlayer.selected.push({ type, index });
+        },
+      },
+    };
+  });
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "probe",
+      name: "Fonte",
+      type: "direct",
+      kind: "movie",
+      url: "https://media.example/file.mkv",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+    });
+    await db.media.put({
+      id: "probe-movie",
+      sourceId: "probe",
+      externalId: "movie",
+      title: "Filme com idiomas",
+      kind: "movie",
+      category: "Filmes",
+      url: "https://media.example/file.mkv",
+      added: 1,
+    });
+    await useStore.getState().load();
+    await useStore.getState().configure({
+      ...useStore.getState().settings,
+      managerUrl: "https://manager.example",
+      probeLanguages: true,
+    });
+  });
+  await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
+  await page.locator(".card").first().click();
+  await page.getByRole("button", { name: "▶ Assistir", exact: true }).click();
+  await page
+    .getByRole("button", { name: "⚙ Áudio e legendas", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Inglês", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Inglês", exact: true }).click();
+  expect(
+    await page.evaluate(() => (window as any).probePlayer.selected),
+  ).toContainEqual({ type: "AUDIO", index: 9 });
+  await page.getByRole("button", { name: "Legendas", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /Português \(Brasil\)/ }).first(),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: /Português \(Brasil\)/ })
+    .nth(2)
+    .click();
+  expect(
+    await page.evaluate(() => (window as any).probePlayer.selected),
+  ).toContainEqual({ type: "TEXT", index: 25 });
+  await page.evaluate(async () => {
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await useStore
+      .getState()
+      .configure({ ...useStore.getState().settings, probeLanguages: false });
+  });
+  await expect(
+    page
+      .getByRole("button", { name: /Idioma não identificado.*legenda/ })
+      .first(),
+  ).toBeVisible();
+  await page.evaluate(async () => {
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await useStore
+      .getState()
+      .configure({ ...useStore.getState().settings, probeLanguages: true });
+  });
+  await expect(
+    page.getByRole("button", { name: /Português \(Brasil\).*faixa 3/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(queries).toBe(1);
+  expect(await page.evaluate(() => (window as any).probePlayer.opens)).toBe(1);
+});

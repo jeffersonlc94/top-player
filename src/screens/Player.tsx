@@ -1,3 +1,4 @@
+import { useSupplementalTracks } from "../services/supplementalTracks";
 import { Timeline } from "../components/Timeline";
 import { TrackMenu } from "../components/TrackMenu";
 import {
@@ -62,6 +63,51 @@ export function Player({
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(
     settings.subtitles.enabled,
   );
+  const supplemental = useSupplementalTracks(
+    item,
+    playbackUrl(item, settings.streamFormat) || "",
+    tracks,
+    duration,
+    settings.managerUrl,
+    settings.probeLanguages && settings.player === "auto" && !!avplay(),
+  );
+  const supplementalApplied = useRef<Record<string, number>>({});
+  useEffect(() => {
+    supplementalApplied.current = {};
+  }, [item.id, startAt]);
+  useEffect(() => {
+    if (!settings.probeLanguages) return;
+    for (const type of ["AUDIO", "TEXT"] as const) {
+      const wanted =
+        type === "AUDIO"
+          ? (preferences.current.audioLanguage ?? settings.audioLanguage)
+          : (preferences.current.subtitleLanguage ?? settings.subtitleLanguage);
+      const target = preferredTrack(
+        supplemental.tracks,
+        type,
+        wanted,
+        type === "AUDIO"
+          ? preferences.current.audioIndex
+          : preferences.current.subtitleIndex,
+      );
+      if (
+        !target ||
+        target.languageOrigin !== "file" ||
+        supplementalApplied.current[type] === target.index ||
+        (type === "TEXT" && !subtitlesEnabled)
+      )
+        continue;
+      if (selectedTracks[type] !== target.index) {
+        try {
+          adapter.current?.selectTrack(type, target.index);
+          setSelectedTracks((p) => ({ ...p, [type]: target.index }));
+        } catch {
+          continue;
+        }
+      }
+      supplementalApplied.current[type] = target.index;
+    }
+  }, [supplemental.tracks, settings.probeLanguages]);
   const preview = presentation === "preview";
   const updateRect = () => {
     const el = host.current;
@@ -236,6 +282,9 @@ export function Player({
                 ? (preferences.current.audioLanguage ?? state.audioLanguage)
                 : (preferences.current.subtitleLanguage ??
                     state.subtitleLanguage),
+              type === "AUDIO"
+                ? preferences.current.audioIndex
+                : preferences.current.subtitleIndex,
             );
             const fallback = available.find(
               (t) =>
@@ -562,7 +611,8 @@ export function Player({
       />
       {trackMenu && !preview && (
         <TrackMenu
-          tracks={tracks}
+          tracks={supplemental.tracks}
+          probeStatus={supplemental.status}
           selected={selectedTracks}
           enabled={subtitlesEnabled}
           delay={subtitleDelay}

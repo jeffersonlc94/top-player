@@ -1,3 +1,5 @@
+import { createMediaProbe } from "./mediaProbe";
+import { matchFileTracks } from "../../src/player/probeMatching";
 import { PairingBroker } from "./pairing";
 import {
   createServer as httpServer,
@@ -39,6 +41,7 @@ export async function createManager(
     options.directory || path.join(os.homedir(), ".top-player-manager"),
   );
   await storage.init();
+  const probeMedia = await createMediaProbe(storage);
   const saved = await storage.read("devices.enc");
   const devices: Record<string, Device> = saved
     ? JSON.parse(saved.toString())
@@ -269,6 +272,58 @@ export async function createManager(
         )
       ) {
         json(res, 401, { error: "Dispositivo ou Device Key inválidos" });
+        return;
+      }
+      if (action === "probe" && req.method === "POST") {
+        if (!validDeviceKey(req.headers.authorization, device.hash)) {
+          json(res, 403, { error: "Consulta permitida somente pela TV" });
+          return;
+        }
+        const data = await body(req, 16384),
+          source = device.config.sources.find((s) => s.id === data.sourceId);
+        if (
+          !source ||
+          typeof data.url !== "string" ||
+          data.url.length > 8192 ||
+          !Array.isArray(data.tracks) ||
+          data.tracks.length > 48 ||
+          !Number.isFinite(data.duration) ||
+          data.duration <= 0
+        ) {
+          json(res, 400, { error: "Consulta inválida" });
+          return;
+        }
+        const tracks = data.tracks
+          .filter(
+            (t: any) =>
+              ["AUDIO", "TEXT"].includes(t.type) &&
+              Number.isInteger(t.index) &&
+              t.index >= 0,
+          )
+          .map((t: any) => ({
+            type: t.type,
+            index: t.index,
+            language:
+              typeof t.language === "string" ? t.language.slice(0, 16) : "",
+            label: "",
+            codec:
+              typeof t.codec === "string" ? t.codec.slice(0, 40) : undefined,
+            channels: Number(t.channels) || undefined,
+            sampleRate: Number(t.sampleRate) || undefined,
+            pid: typeof t.pid === "string" ? t.pid.slice(0, 30) : undefined,
+          }));
+        try {
+          const file = await probeMedia(id, source, data.url, data.duration);
+          json(res, 200, {
+            bindings: matchFileTracks(tracks, file, data.duration),
+            origin: "file",
+          });
+        } catch {
+          json(res, 503, {
+            error:
+              "Metadados complementares indisponíveis; faixas originais preservadas",
+          });
+        }
         return;
       }
       if (action === "pairing") {

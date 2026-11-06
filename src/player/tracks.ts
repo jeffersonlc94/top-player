@@ -4,6 +4,10 @@ export interface Track {
   language: string;
   label: string;
   codec?: string;
+  channels?: number;
+  sampleRate?: number;
+  pid?: string;
+  languageOrigin?: "file";
   active?: boolean;
 }
 const aliases: Record<string, string> = {
@@ -32,6 +36,9 @@ export function languageCode(raw: unknown) {
   if (typeof raw !== "string") return "";
   const names: Record<string, string> = {
     english: "en",
+    ingles: "en",
+    inglês: "en",
+    português: "pt",
     portuguese: "pt",
     portugues: "pt",
     espanhol: "es",
@@ -138,7 +145,10 @@ export function normalizeTracks(rows: any[]): Track[] {
         label:
           languageName(language) ||
           `Idioma não identificado · ${t.type === "AUDIO" ? "áudio" : "legenda"} ${Number(t.index) + 1}`,
-        codec: typeof extra.fourCC === "string" ? extra.fourCC : undefined,
+        codec: typeof fields.fourcc === "string" ? fields.fourcc : undefined,
+        channels: Number(fields.channels) || undefined,
+        sampleRate: Number(fields.sample_rate) || undefined,
+        pid: typeof fields.pid === "string" ? fields.pid : undefined,
       };
     })
     .filter((t) => Number.isInteger(t.index) && t.index >= 0);
@@ -147,10 +157,21 @@ export function preferredTrack(
   tracks: Track[],
   type: Track["type"],
   language: string,
+  savedIndex?: number,
 ) {
   const wanted = languageCode(language).toLowerCase();
-  if (!wanted) return;
   const rows = tracks.filter((t) => t.type === type);
+  const saved = rows.find((t) => t.index === savedIndex);
+  if (
+    saved &&
+    (!wanted ||
+      !saved.language ||
+      saved.language.toLowerCase() === wanted ||
+      (saved.language.toLowerCase().split("-")[0] === wanted.split("-")[0] &&
+        (!saved.language.includes("-") || !wanted.includes("-"))))
+  )
+    return saved;
+  if (!wanted) return;
   return (
     rows.find((t) => t.language.toLowerCase() === wanted) ||
     rows.find((t) => t.language.toLowerCase() === wanted.split("-")[0])
