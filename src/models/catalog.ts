@@ -1,4 +1,9 @@
 import type { Kind, Media, Source } from "./index";
+export function liveCategory(category: string) {
+  return /^(?:24\s*(?:h(?:oras?|s)?|\/\s*7)\b|canais?\b)/i.test(
+    category.trim(),
+  );
+}
 export function episodeNumbers(title: string) {
   const match = title.match(
     /^(.*?)\s+(?:S(\d+)\s*E(?:P)?(\d+)|T(\d+)\s*E(?:P)?(\d+)|(\d{1,2})x(\d{1,3}))/i,
@@ -21,6 +26,7 @@ export function classify(
     path = new URL(url || "").pathname.toLowerCase();
   } catch {}
   if (/\/live\//.test(path)) return "live";
+  if (liveCategory(category)) return "live";
   if (/\/movie\//.test(path)) return "movie";
   if (/\/series\//.test(path) || episodeNumbers(title)) return "series";
   if (/^(?:filmes?|movies?|vod)\s*[:|/\-]/i.test(category)) return "movie";
@@ -31,6 +37,16 @@ export function classify(
   return fallback;
 }
 export function normalizeMedia(item: Media, source?: Source) {
+  if (liveCategory(item.category))
+    return item.kind === "live" && !item.episode && !item.series
+      ? item
+      : {
+          ...item,
+          kind: "live" as const,
+          series: undefined,
+          season: undefined,
+          episode: undefined,
+        };
   if (source?.type !== "m3u" || !item.url) return item;
   const parsed = episodeNumbers(item.title);
   const kind = classify(item.title, item.category, item.url, source.kind);

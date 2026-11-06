@@ -54,11 +54,11 @@ export async function parseM3U(
     } else if (line && !line.startsWith("#")) {
       try {
         const url = validUrl(line, source.allowHttp).href;
-        const ep = episodeNumbers(title);
         const category = (meta["group-title"] || "Sem categoria")
           .normalize("NFC")
           .trim();
         const kind = classify(title, category, url, source.kind);
+        const ep = kind === "series" ? episodeNumbers(title) : undefined;
         const externalId = meta["tvg-id"] || url;
         const id =
           kind === "live"

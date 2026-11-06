@@ -1,5 +1,4 @@
 import { useCatalogArtwork } from "../services/catalogArtwork";
-import { useArtworkCache } from "../services/artworkCache";
 import { Icon } from "../components/Icon";
 import { HomeHero } from "../components/HomeHero";
 import { useShallow } from "zustand/react/shallow";
@@ -68,15 +67,16 @@ export function App() {
     [exit, setExit] = useState(false),
     [notice, setNotice] = useState(""),
     [loaded, setLoaded] = useState(false);
-  useArtworkCache(!!playing);
-  useCatalogArtwork(loaded && !catalogLoading && !busy && !playing);
+  useCatalogArtwork(settingsReady && !busy && !playing, section);
   const previous = useRef<HTMLElement | null>(null),
     liveRows = useRef<Media[]>([]),
     previousChannel = useRef<Media | null>(null),
     navRef = useRef<HTMLElement | null>(null);
   const visible = useMemo(() => {
     const enabled = new Set(sources.filter((s) => s.enabled).map((s) => s.id));
-    return items.filter((m) => enabled.has(m.sourceId));
+    return items.filter(
+      (m) => enabled.has(m.sourceId) && !(m.kind === "live" && !m.url),
+    );
   }, [items, sources]);
   const movies = useMemo(
       () => visible.filter((m) => m.kind === "movie"),

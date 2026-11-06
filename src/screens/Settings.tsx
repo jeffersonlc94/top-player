@@ -751,10 +751,10 @@ export function SettingsScreen({
             <section>
               <h2>Armazenamento e cache</h2>
               <p>
-                As capas ficam salvas sem expiração automática. Com o painel
-                local conectado, o PC baixa as capas em segundo plano e mantém
-                até 2 GB. As transferências pausam durante a reprodução. A TV
-                mantém um cache menor para respeitar seu limite de espaço.
+                As capas são buscadas diretamente pela TV e guardadas em tamanho
+                reduzido. Ao entrar em Filmes ou Séries, as próximas capas da
+                navegação são antecipadas automaticamente. O cache não depende
+                de computador nem do painel.
               </p>
               <p>
                 O catálogo é compactado. O limite abaixo não aumenta a quota que
@@ -831,7 +831,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.7.0</h2>
+              <h2>TOP PLAYER 1.7.1</h2>
               <button
                 onClick={() => setNotice(JSON.stringify(performanceSummary()))}
               >

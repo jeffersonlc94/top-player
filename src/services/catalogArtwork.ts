@@ -6,9 +6,10 @@ import { exactMetadataMatch, normalized } from "./metadataMatching";
 import type { Media } from "../models";
 
 /** One provider catalogue per kind, instead of one request per cover. */
-export function useCatalogArtwork(ready: boolean) {
+export function useCatalogArtwork(ready: boolean, section: string) {
+  const catalogLoading = useStore((s) => s.catalogLoading);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !["Séries", "Filmes"].includes(section)) return;
     let stopped = false;
     const run = async () => {
       const state = useStore.getState();
@@ -19,7 +20,9 @@ export function useCatalogArtwork(ready: boolean) {
           source.type === "xtream"
             ? source
             : { ...source, url: new URL("./", source.url).href };
-        for (const kind of ["series", "movie"] as const) {
+        for (const kind of [
+          section === "Séries" ? "series" : "movie",
+        ] as const) {
           if (stopped) return;
           const items = useStore
             .getState()
@@ -82,10 +85,10 @@ export function useCatalogArtwork(ready: boolean) {
         }
       }
     };
-    const timer = setTimeout(() => void run().catch(() => {}), 4000);
+    const timer = setTimeout(() => void run().catch(() => {}), 0);
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [ready]);
+  }, [ready, section, catalogLoading]);
 }

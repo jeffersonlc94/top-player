@@ -1,3 +1,4 @@
+import { prefetchImages } from "../cache/images";
 import { useAutomaticMetadata } from "../services/automaticMetadata";
 import { TVSelect } from "../components/TVSelect";
 import { useStore } from "../app/store";
@@ -183,6 +184,40 @@ export function Catalog({
     page,
     Math.max(0, Math.ceil(rows.length / 36) - 1),
   );
+  const artwork = useMemo(
+    () => rows.slice(effectivePage * 36, (effectivePage + 2) * 36),
+    [rows, effectivePage],
+  );
+  const artworkSignature = artwork.map((m) => m.image || "").join("\n");
+  useEffect(() => {
+    const controller = new AbortController();
+    const urls = [
+      ...new Set(
+        artwork
+          .map((m) => m.image)
+          .filter((url): url is string => !!url && /^https?:\/\//.test(url)),
+      ),
+    ];
+    void prefetchImages(urls, controller.signal);
+    return () => controller.abort();
+  }, [artworkSignature]);
+  useEffect(() => {
+    const header = root.current?.querySelector<HTMLElement>(".catalog-header");
+    if (!header) return;
+    const previous = document.documentElement.style.scrollPaddingTop;
+    const measure = () => {
+      const height = header.getBoundingClientRect().height + 20;
+      root.current?.style.setProperty("--catalog-header-height", height + "px");
+      document.documentElement.style.scrollPaddingTop = height + "px";
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    measure();
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.scrollPaddingTop = previous;
+    };
+  }, []);
   useAutomaticMetadata(
     rows.slice(effectivePage * 36, (effectivePage + 1) * 36),
     !expanded,
@@ -273,75 +308,77 @@ export function Catalog({
         </aside>
       )}
       <div className="catalog-content">
-        <div className="catalog-toolbar">
-          <button onClick={openCategories}>☷ Categorias</button>
-          <div>
-            <span className="eyebrow">{title.toUpperCase()}</span>
-            <h1>
-              {category === "Todas"
-                ? mode === "continue"
-                  ? "Continuar assistindo"
-                  : mode === "favorites"
-                    ? "Favoritos"
-                    : title
-                : category}
-            </h1>
-            <small>{rows.length.toLocaleString("pt-BR")} títulos</small>
-          </div>
-          <div className="actions">
-            <button
-              aria-expanded={searchOpen}
-              onClick={() => {
-                setSearchOpen((v) => !v);
-                requestAnimationFrame(() =>
-                  root.current
-                    ?.querySelector<HTMLInputElement>(".compact-search input")
-                    ?.focus(),
-                );
-              }}
-            >
-              ⌕ Pesquisar
-            </button>
-            {searchable && (
+        <div className="catalog-header">
+          <div className="catalog-toolbar">
+            <button onClick={openCategories}>☷ Categorias</button>
+            <div>
+              <span className="eyebrow">{title.toUpperCase()}</span>
+              <h1>
+                {category === "Todas"
+                  ? mode === "continue"
+                    ? "Continuar assistindo"
+                    : mode === "favorites"
+                      ? "Favoritos"
+                      : title
+                  : category}
+              </h1>
+              <small>{rows.length.toLocaleString("pt-BR")} títulos</small>
+            </div>
+            <div className="actions">
+              <button
+                aria-expanded={searchOpen}
+                onClick={() => {
+                  setSearchOpen((v) => !v);
+                  requestAnimationFrame(() =>
+                    root.current
+                      ?.querySelector<HTMLInputElement>(".compact-search input")
+                      ?.focus(),
+                  );
+                }}
+              >
+                ⌕ Pesquisar
+              </button>
+              {searchable && (
+                <TVSelect
+                  aria-label="Tipo de conteúdo"
+                  value={kind}
+                  onChange={(e) => {
+                    setKind(e.target.value as Kind | "all");
+                    setCategory("Todas");
+                    setPage(0);
+                  }}
+                >
+                  <option value="all">Todos os tipos</option>
+                  <option value="live">TV ao vivo</option>
+                  <option value="movie">Filmes</option>
+                  <option value="series">Séries</option>
+                </TVSelect>
+              )}
               <TVSelect
-                aria-label="Tipo de conteúdo"
-                value={kind}
+                aria-label="Ordenação"
+                value={sort}
                 onChange={(e) => {
-                  setKind(e.target.value as Kind | "all");
-                  setCategory("Todas");
+                  setSort(e.target.value);
                   setPage(0);
                 }}
               >
-                <option value="all">Todos os tipos</option>
-                <option value="live">TV ao vivo</option>
-                <option value="movie">Filmes</option>
-                <option value="series">Séries</option>
+                <option value="recent">Mais recentes</option>
+                <option value="alpha">A–Z</option>
               </TVSelect>
-            )}
-            <TVSelect
-              aria-label="Ordenação"
-              value={sort}
-              onChange={(e) => {
-                setSort(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="recent">Mais recentes</option>
-              <option value="alpha">A–Z</option>
-            </TVSelect>
+            </div>
           </div>
+          {searchOpen && (
+            <label className="compact-search">
+              Pesquisar títulos
+              <input
+                aria-label="Pesquisar títulos"
+                placeholder="Pesquisar títulos…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+          )}
         </div>
-        {searchOpen && (
-          <label className="compact-search">
-            Pesquisar títulos
-            <input
-              aria-label="Pesquisar títulos"
-              placeholder="Pesquisar títulos…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-        )}
         {rows.length ? (
           <div className="cards">
             {rows

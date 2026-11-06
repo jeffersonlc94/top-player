@@ -1,5 +1,4 @@
 import { createMediaProbe } from "./mediaProbe";
-import { createArtworkCache } from "./artwork";
 import { matchFileTracks } from "../../src/player/probeMatching";
 import { PairingBroker } from "./pairing";
 import {
@@ -43,7 +42,6 @@ export async function createManager(
   );
   await storage.init();
   const probeMedia = await createMediaProbe(storage);
-  const artwork = await createArtworkCache(storage);
   const saved = await storage.read("devices.enc");
   const devices: Record<string, Device> = saved
     ? JSON.parse(saved.toString())
@@ -274,35 +272,6 @@ export async function createManager(
         )
       ) {
         json(res, 401, { error: "Dispositivo ou Device Key inválidos" });
-        return;
-      }
-      if (
-        ["artwork", "artworkwarm"].includes(action) &&
-        req.method === "POST"
-      ) {
-        if (!validDeviceKey(req.headers.authorization, device.hash)) {
-          json(res, 403, { error: "Consulta permitida somente pela TV" });
-          return;
-        }
-        const data = await body(req, 512000);
-        if (action === "artworkwarm") {
-          json(
-            res,
-            200,
-            artwork.warm(
-              Array.isArray(data.urls) ? data.urls.slice(0, 500) : [],
-              data.paused === true,
-            ),
-          );
-        } else {
-          const bytes = await artwork.get(String(data.url || ""));
-          const split = bytes.indexOf(10);
-          res.writeHead(200, {
-            "Content-Type": bytes.subarray(0, split).toString(),
-            "Cache-Control": "no-store",
-          });
-          res.end(bytes.subarray(split + 1));
-        }
         return;
       }
       if (action === "probe" && req.method === "POST") {
@@ -573,7 +542,6 @@ export async function createManager(
         handler,
       )
     : httpServer(handler);
-  server.on("close", () => artwork.close());
   return server;
 }
 if (

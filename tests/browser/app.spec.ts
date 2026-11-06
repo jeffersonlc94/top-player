@@ -1238,3 +1238,94 @@ test("controles somem depois da preparação lenta do AVPlay", async ({
     { timeout: 8000 },
   );
 });
+
+test("Séries antecipa capas na própria TV e mantém pesquisa fixa ao descer", async ({
+  page,
+}) => {
+  let images = 0,
+    pcRequests = 0;
+  page.on("request", (r) => {
+    if (/\/artwork(?:warm)?/.test(r.url())) pcRequests++;
+  });
+  await page.route("https://covers.example/*.png", (r) => {
+    images++;
+    return r.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1YQAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
+  });
+  await page.route("https://covers.example/player_api.php?*", (r) =>
+    r.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(
+        Array.from({ length: 80 }, (_, i) => ({
+          series_id: i + 1,
+          name: "Série " + i,
+          cover: `https://covers.example/${i}.png`,
+        })),
+      ),
+    }),
+  );
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "covers",
+      name: "Fonte",
+      type: "m3u",
+      url: "https://covers.example/get.php",
+      username: "demo",
+      password: "synthetic",
+      kind: "live",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+      updated: Date.now(),
+    });
+    await db.media.bulkPut(
+      Array.from({ length: 80 }, (_, i) => ({
+        id: "cover-" + i,
+        sourceId: "covers",
+        externalId: String(i),
+        title: "Série " + i,
+        kind: "series",
+        category: "Drama",
+        added: i,
+      })),
+    );
+    await useStore.getState().load();
+  });
+  await page.getByRole("button", { name: "▤ Séries", exact: true }).click();
+  await expect.poll(() => images).toBeGreaterThan(36);
+  expect(pcRequests).toBe(0);
+  await page.locator(".catalog-categories > button").first().click();
+  await page
+    .locator(".catalog-toolbar")
+    .getByRole("button", { name: "⌕ Pesquisar", exact: true })
+    .click();
+  const input = page.getByRole("textbox", {
+    name: "Pesquisar títulos",
+    exact: true,
+  });
+  await page.locator(".card").last().focus();
+  await page
+    .locator(".card")
+    .last()
+    .evaluate((el) => el.scrollIntoView({ block: "end" }));
+  const header = await page.locator(".catalog-header").boundingBox();
+  const search = await input.boundingBox();
+  expect(header!.y).toBeGreaterThanOrEqual(-1);
+  expect(search!.y).toBeGreaterThanOrEqual(0);
+  expect(search!.y + search!.height).toBeLessThan(1080);
+  const count = images;
+  await page.getByRole("button", { name: "⌂ Início", exact: true }).click();
+  await page.getByRole("button", { name: "▤ Séries", exact: true }).click();
+  await page.waitForTimeout(500);
+  expect(images).toBe(count);
+  expect(pcRequests).toBe(0);
+});

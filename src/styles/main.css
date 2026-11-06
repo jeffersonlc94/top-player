@@ -2121,3 +2121,22 @@ input[type="checkbox"]:focus-visible {
 :root:not([data-appearance-ready]) #root {
   visibility: hidden;
 }
+
+.catalog-header {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--bg);
+  padding: 0.5rem 0.25rem;
+  margin: -0.5rem -0.25rem 0.75rem;
+  border-bottom: 1px solid #41424c;
+}
+.catalog-header .catalog-toolbar {
+  margin-bottom: 0.4rem;
+}
+.catalog-header .compact-search {
+  margin-bottom: 0.4rem;
+}
+.catalog-screen .card {
+  scroll-margin-top: var(--catalog-header-height, 9rem);
+}
