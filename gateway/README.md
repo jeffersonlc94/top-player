@@ -24,3 +24,9 @@ Configure URL HTTPS e token no aplicativo. Verifique saúde e marque Exigir gate
 Endpoints: GET /health, POST /session e GET /stream/TICKET. Os dois primeiros exigem Bearer token; streams usam ticket aleatório temporário pois AVPlay precisa de URL diretamente acessível. Até 10.000 tickets em memória; limite de manifesto HLS 2 MB. Reiniciar o serviço invalida tickets.
 
 Restrições e segurança: [VPN_GATEWAY.md](../docs/VPN_GATEWAY.md). Não é um proxy aberto. Não há instalação automática de WireGuard nem configuração de rotas pelo aplicativo.
+
+## Controle opcional WireGuard
+
+Por padrão o gateway apenas consulta handshakes. Para permitir gerenciamento pelo painel, configure `WIREGUARD_CONTROL=true`, `WG_INTERFACE` (até 15 letras/números/_/-) e `WG_PROFILE_DIR` absoluto. O administrador deve instalar WireGuard e wg-quick e conceder as permissões de rede necessárias. Mantenha o serviço em loopback atrás de TLS. Não habilite controle em um servidor compartilhado sem isolamento.
+
+As rotas autenticadas POST `/vpn/profile`, `/vpn/connect` e `/vpn/disconnect` validam o perfil, gravam um arquivo fixo com modo 0600 e executam wg-quick sem shell. Diretivas como PostUp/PreDown são recusadas. `/health` informa `controlSupported` e estado baseado em handshake recente. `REQUIRE_VPN` bloqueia novas sessões quando não há handshake; o bloqueio de tráfego em nível de sistema exige firewall/kill switch próprio do administrador.

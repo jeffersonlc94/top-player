@@ -1,3 +1,6 @@
+import { mkdir, writeFile, access } from "node:fs/promises";
+import nodePath from "node:path";
+import { wireGuardProfile } from "../../manager/src/wireguard";
 import { createServer } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { randomBytes } from "node:crypto";
@@ -72,6 +75,54 @@ createServer(async (req, res) => {
       return;
     }
     if (path === "/health" && req.method === "GET") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          vpn: await vpn(),
+          controlSupported: process.env.WIREGUARD_CONTROL === "true",
+        }),
+      );
+      return;
+    }
+    if (path.startsWith("/vpn/") && req.method === "POST") {
+      const directory = process.env.WG_PROFILE_DIR,
+        iface = process.env.WG_INTERFACE;
+      if (
+        process.env.WIREGUARD_CONTROL !== "true" ||
+        !directory ||
+        !nodePath.isAbsolute(directory) ||
+        !iface ||
+        !/^[a-zA-Z0-9_-]{1,15}$/.test(iface)
+      ) {
+        res.writeHead(403).end("Controle WireGuard indisponivel");
+        return;
+      }
+      const profile = nodePath.join(directory, iface + ".conf");
+      if (path === "/vpn/profile") {
+        if ((await vpn()) === "connected") {
+          res.writeHead(409).end("Desative o perfil primeiro");
+          return;
+        }
+        let body = "";
+        for await (const chunk of req) {
+          body += chunk;
+          if (Buffer.byteLength(body) > 70000) throw Error();
+        }
+        const config = JSON.parse(body).config;
+        wireGuardProfile(config);
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        await writeFile(profile, config, { mode: 0o600 });
+      } else if (path === "/vpn/connect" || path === "/vpn/disconnect") {
+        await access(profile);
+        await promisify(execFile)(
+          "wg-quick",
+          [path === "/vpn/connect" ? "up" : "down", profile],
+          { timeout: 20000, maxBuffer: 65536 },
+        );
+      } else {
+        res.writeHead(404).end();
+        return;
+      }
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify({ vpn: await vpn() }));
       return;

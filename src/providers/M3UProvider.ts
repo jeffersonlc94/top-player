@@ -1,3 +1,5 @@
+import { classify, episodeNumbers } from "../models/catalog";
+import { identifyFormat } from "../player/formats";
 import type { Media, Source } from "../models";
 import { validUrl } from "../security/urls";
 export function attributes(line: string) {
@@ -34,17 +36,15 @@ export async function parseM3U(text: string, source: Source): Promise<Media[]> {
     } else if (line && !line.startsWith("#")) {
       try {
         const url = validUrl(line, source.allowHttp).href;
-        const ep = title.match(/^(.*?)\s+S(\d+)\s*E(\d+)/i);
+        const ep = episodeNumbers(title);
         const category = (meta["group-title"] || "Sem categoria")
           .normalize("NFC")
           .trim();
-        const kind = ep
-          ? "series"
-          : /filme|movie|vod/i.test(category)
-            ? "movie"
-            : source.kind;
+        const kind = classify(title, category, url, source.kind);
         const externalId = meta["tvg-id"] || url;
         const id = source.id + ":" + externalId;
+        const existing = out.get(id);
+        const format = identifyFormat(url);
         out.set(id, {
           id,
           sourceId: source.id,
@@ -55,9 +55,13 @@ export async function parseM3U(text: string, source: Source): Promise<Media[]> {
           url,
           image: meta["tvg-logo"],
           tvgId: meta["tvg-id"],
-          series: ep?.[1],
-          season: ep ? Number(ep[2]) : undefined,
-          episode: ep ? Number(ep[3]) : undefined,
+          series: ep?.series,
+          season: ep?.season,
+          episode: ep?.episode,
+          variants: {
+            ...existing?.variants,
+            ...(format !== "auto" ? { [format]: url } : {}),
+          },
           added: Date.now(),
         });
       } catch {

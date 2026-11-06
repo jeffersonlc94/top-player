@@ -1,494 +1,711 @@
-import { parseXMLTV } from "../epg/xmltv";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
-import type { Source } from "../models";
-import { importSource } from "../providers";
-const fresh = (): Source => ({
-  id: crypto.randomUUID(),
-  name: "",
-  type: "m3u",
-  url: "",
-  enabled: true,
-  kind: "live",
-  allowHttp: false,
-  interval: 24,
-});
-export function SettingsScreen() {
-  const { sources, settings, configure, refresh, load, busy, updateEpg } =
-    useStore();
-  const [form, setForm] = useState<Source | null>(null),
-    [message, setMessage] = useState(""),
-    [size, setSize] = useState("");
-  const field = (key: keyof Source, value: unknown) =>
-    setForm((f) => (f ? { ...f, [key]: value } : f));
-  const run = async (task: () => Promise<unknown>) => {
+import { SourceSettings } from "./SourceSettings";
+import { ColorPicker } from "../components/ColorPicker";
+import { Subtitle } from "../components/Subtitle";
+import { deviceIdentity } from "../services/device";
+import { formatsFor, formatLabels } from "../player/formats";
+import type { StreamFormat } from "../models";
+const tabs = [
+  "Geral",
+  "Player",
+  "Legendas",
+  "Listas IPTV",
+  "EPG",
+  "VPN",
+  "Dispositivo",
+  "Armazenamento",
+  "Sobre",
+];
+export function SettingsScreen({
+  initialTab = "Geral",
+}: { initialTab?: string } = {}) {
+  const {
+    settings,
+    sources,
+    items,
+    configure,
+    load,
+    updateEpg,
+    busy,
+    managerStatus,
+    vpnProfile,
+  } = useStore();
+  const [tab, setTab] = useState(initialTab),
+    [notice, setNotice] = useState(""),
+    [showKey, setShowKey] = useState(false),
+    [estimate, setEstimate] = useState(""),
+    [epgSource, setEpgSource] = useState("");
+  const identity = useMemo(deviceIdentity, []);
+  const allowedFormats = useMemo(
+    () => new Set(items.flatMap(formatsFor)),
+    [items],
+  );
+  const save = (patch: Partial<typeof settings>) =>
+    configure({ ...settings, ...patch });
+  const subtitle = (patch: Partial<typeof settings.subtitles>) =>
+    save({ subtitles: { ...settings.subtitles, ...patch } });
+  const run = async (task: () => Promise<void>) => {
     try {
       await task();
       await load();
     } catch {
-      setMessage(
-        "Não foi possível concluir. Confira os dados e a conectividade.",
-      );
+      setNotice("Não foi possível concluir. Verifique os dados e a conexão.");
     }
   };
+  const selectedSource = sources.find((s) => s.id === epgSource) || sources[0];
   return (
-    <>
+    <div className="settings-screen">
       <header>
-        <span className="eyebrow">SEU APLICATIVO, SUAS FONTES</span>
+        <span className="eyebrow">DO SEU JEITO</span>
         <h1>Configurações</h1>
       </header>
-      <section>
-        <h2>Fontes de conteúdo</h2>
-        <p>Adicione somente fontes às quais você tenha direito de acesso.</p>
-        <button onClick={() => setForm(fresh())}>+ Adicionar fonte</button>
-        {sources.map((s) => (
-          <div className="source" key={s.id}>
-            <div>
-              <strong>{s.name}</strong>
-              <p>
-                {s.type.toUpperCase()} · {s.enabled ? "Ativa" : "Desativada"} ·{" "}
-                {s.updated
-                  ? new Date(s.updated).toLocaleString("pt-BR")
-                  : "Ainda não importada"}
-              </p>
-            </div>
-            <button onClick={() => setForm(s)}>Editar</button>
-            <button disabled={busy} onClick={() => refresh(s)}>
-              Atualizar
-            </button>
+      <div className="settings-layout">
+        <nav className="settings-tabs" aria-label="Abas de configurações">
+          {tabs.map((name) => (
             <button
-              onClick={() =>
-                run(async () => {
-                  await db.sources.update(s.id, { enabled: !s.enabled });
-                })
-              }
-            >
-              {s.enabled ? "Desativar" : "Ativar"}
-            </button>
-            <button
+              key={name}
+              aria-pressed={tab === name}
               onClick={() => {
-                if (confirm("Excluir fonte e catálogo?"))
-                  void run(async () => {
-                    await db.sources.delete(s.id);
-                    await db.catalog.where("sourceId").equals(s.id).delete();
-                    await db.media.where("sourceId").equals(s.id).delete();
-                    await db.epg.where("sourceId").equals(s.id).delete();
-                  });
+                setTab(name);
+                setNotice("");
               }}
             >
-              Excluir
+              {name}
             </button>
-          </div>
-        ))}
-      </section>
-      {form && (
-        <section className="editor">
-          <h2>
-            {sources.some((s) => s.id === form.id)
-              ? "Editar fonte"
-              : "Nova fonte"}
-          </h2>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => {
-                await db.sources.put(form);
-                setForm(null);
-                await refresh(form);
-              });
-            }}
-          >
-            <label>
-              Nome
-              <input
-                required
-                value={form.name}
-                onChange={(e) => field("name", e.target.value)}
+          ))}
+        </nav>
+        <div className="settings-content">
+          {tab === "Geral" && (
+            <section>
+              <h2>Aparência e preferências</h2>
+              <p>Português brasileiro · Interface para tela grande</p>
+              <div className="actions">
+                <button
+                  aria-pressed={settings.theme === "black"}
+                  onClick={() => save({ theme: "black" })}
+                >
+                  Preto
+                </button>
+                <button
+                  aria-pressed={settings.theme === "graphite"}
+                  onClick={() => save({ theme: "graphite" })}
+                >
+                  Grafite
+                </button>
+              </div>
+              <ColorPicker
+                label="Cor principal"
+                value={settings.accent}
+                onChange={(accent) => save({ accent })}
               />
-            </label>
-            <label>
-              Tipo
-              <select
-                value={form.type}
-                onChange={(e) => field("type", e.target.value)}
-              >
-                <option value="m3u">Playlist M3U</option>
-                <option value="xtream">Servidor IPTV / Xtream</option>
-                <option value="direct">Link direto / HLS</option>
-              </select>
-            </label>
-            <label>
-              URL
-              <input
-                required
-                type="url"
-                value={form.url}
-                onChange={(e) => field("url", e.target.value)}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.restoreSection}
+                  onChange={(e) => save({ restoreSection: e.target.checked })}
+                />{" "}
+                Abrir na última seção visitada
+              </label>
+            </section>
+          )}
+          {tab === "Player" && (
+            <section>
+              <h2>Reprodução</h2>
+              <label>
+                Player
+                <select
+                  value={settings.player}
+                  onChange={(e) =>
+                    save({ player: e.target.value as "auto" | "html5" })
+                  }
+                >
+                  <option value="auto">
+                    Automático · Samsung AVPlay na TV
+                  </option>
+                  <option value="html5">
+                    HTML5 · formatos nativos do navegador
+                  </option>
+                </select>
+              </label>
+              <label>
+                Formato preferido
+                <select
+                  value={settings.streamFormat}
+                  onChange={(e) =>
+                    save({ streamFormat: e.target.value as StreamFormat })
+                  }
+                >
+                  {(["auto", "ts", "hls", "mp4", "dash"] as StreamFormat[]).map(
+                    (format) => (
+                      <option
+                        key={format}
+                        value={format}
+                        disabled={!allowedFormats.has(format)}
+                      >
+                        {formatLabels[format]}
+                        {format === "auto" ? " (recomendado)" : ""}
+                        {!allowedFormats.has(format)
+                          ? " · não fornecido pelo catálogo"
+                          : ""}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+              <p>
+                A preferência só usa URLs efetivamente fornecidas pela fonte. O
+                app não converte vídeos nem troca extensões de links.
+              </p>
+              {(["initialBuffer", "resumeBuffer"] as const).map((key) => (
+                <div className="buffer-field" key={key}>
+                  <span>
+                    {key === "initialBuffer"
+                      ? "Buffer inicial"
+                      : "Buffer de retomada"}
+                  </span>
+                  <div className="actions">
+                    <button
+                      aria-label={`Diminuir ${key}`}
+                      onClick={() =>
+                        save({
+                          [key]: settings[key] <= 5 ? 0 : settings[key] - 1,
+                        })
+                      }
+                    >
+                      −
+                    </button>
+                    <output>
+                      {settings[key]
+                        ? `${settings[key]} segundos`
+                        : "Automático"}
+                    </output>
+                    <button
+                      aria-label={`Aumentar ${key}`}
+                      onClick={() =>
+                        save({
+                          [key]:
+                            settings[key] === 0
+                              ? 5
+                              : Math.min(30, settings[key] + 1),
+                        })
+                      }
+                    >
+                      ＋
+                    </button>
+                  </div>
+                </div>
+              ))}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.retry}
+                  onChange={(e) => save({ retry: e.target.checked })}
+                />{" "}
+                Reconexão automática com até 3 tentativas
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.autoNext}
+                  onChange={(e) => save({ autoNext: e.target.checked })}
+                />{" "}
+                Reproduzir próximo episódio automaticamente
+              </label>
+            </section>
+          )}
+          {tab === "Legendas" && (
+            <section>
+              <h2>Suas legendas</h2>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.subtitles.enabled}
+                  onChange={(e) => subtitle({ enabled: e.target.checked })}
+                />{" "}
+                Exibir legendas disponíveis no conteúdo
+              </label>
+              <ColorPicker
+                label="Cor da legenda"
+                value={settings.subtitles.color}
+                onChange={(color) => subtitle({ color })}
               />
-            </label>
-            {form.type === "direct" && (
-              <>
-                <label>
-                  Imagem opcional
-                  <input
-                    type="url"
-                    value={form.image || ""}
-                    onChange={(e) => field("image", e.target.value)}
-                  />
-                </label>
-                <label>
-                  Categoria
-                  <input
-                    value={form.category || ""}
-                    onChange={(e) => field("category", e.target.value)}
-                  />
-                </label>
-                <label>
-                  Descrição
-                  <input
-                    value={form.description || ""}
-                    onChange={(e) => field("description", e.target.value)}
-                  />
-                </label>
-              </>
-            )}
-            {form.type !== "direct" && (
-              <>
-                <label>
-                  Usuário
-                  <input
-                    autoComplete="off"
-                    value={form.username || ""}
-                    onChange={(e) => field("username", e.target.value)}
-                  />
-                </label>
-                <label>
-                  Senha
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={form.password || ""}
-                    onChange={(e) => field("password", e.target.value)}
-                  />
-                </label>
-                <label>
-                  URL XMLTV / EPG
-                  <input
-                    type="url"
-                    value={form.epg || ""}
-                    onChange={(e) => field("epg", e.target.value)}
-                  />
-                </label>
-              </>
-            )}
-            <label>
-              Classificação padrão
-              <select
-                value={form.kind}
-                onChange={(e) => field("kind", e.target.value)}
-              >
-                <option value="live">TV ao vivo</option>
-                <option value="movie">Filmes</option>
-                <option value="series">Séries</option>
-              </select>
-            </label>
-            <label>
-              Atualização (horas; 0 = manual)
-              <input
-                type="number"
-                min="0"
-                max="168"
-                value={form.interval}
-                onChange={(e) => field("interval", +e.target.value)}
+              <label>
+                Tamanho da fonte
+                <div className="actions">
+                  <button
+                    onClick={() =>
+                      subtitle({
+                        size: Math.max(24, settings.subtitles.size - 2),
+                      })
+                    }
+                  >
+                    −
+                  </button>
+                  <output>{settings.subtitles.size} px</output>
+                  <button
+                    onClick={() =>
+                      subtitle({
+                        size: Math.min(72, settings.subtitles.size + 2),
+                      })
+                    }
+                  >
+                    ＋
+                  </button>
+                </div>
+              </label>
+              <label>
+                Fonte
+                <select
+                  aria-label="Fonte"
+                  value={settings.subtitles.font}
+                  onChange={(e) =>
+                    subtitle({
+                      font: e.target.value as typeof settings.subtitles.font,
+                    })
+                  }
+                >
+                  {["Arial", "Verdana", "Georgia", "monospace"].map((font) => (
+                    <option key={font}>{font}</option>
+                  ))}
+                </select>
+              </label>
+              <ColorPicker
+                label="Fundo da legenda"
+                value={settings.subtitles.background}
+                onChange={(background) => subtitle({ background })}
               />
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={form.allowHttp}
-                onChange={(e) => field("allowHttp", e.target.checked)}
-              />{" "}
-              Permitir HTTP: credenciais e conteúdo podem trafegar sem
-              criptografia
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={form.gateway || false}
-                onChange={(e) => field("gateway", e.target.checked)}
-              />{" "}
-              Exigir gateway para reprodução desta fonte
-            </label>
-            <div className="actions">
+              <label>
+                Opacidade do fundo
+                <select
+                  value={settings.subtitles.opacity}
+                  onChange={(e) => subtitle({ opacity: +e.target.value })}
+                >
+                  {[0, 0.25, 0.5, 0.55, 0.75, 1].map((n) => (
+                    <option key={n} value={n}>
+                      {Math.round(n * 100)}%
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Posição
+                <select
+                  aria-label="Posição"
+                  value={settings.subtitles.position}
+                  onChange={(e) =>
+                    subtitle({
+                      position: e.target.value as "bottom" | "middle" | "top",
+                    })
+                  }
+                >
+                  <option value="bottom">Inferior</option>
+                  <option value="middle">Centro</option>
+                  <option value="top">Superior</option>
+                </select>
+              </label>
+              {(["bold", "outline", "shadow"] as const).map((key) => (
+                <label key={key}>
+                  <input
+                    type="checkbox"
+                    checked={settings.subtitles[key]}
+                    onChange={(e) => subtitle({ [key]: e.target.checked })}
+                  />{" "}
+                  {key === "bold"
+                    ? "Negrito"
+                    : key === "outline"
+                      ? "Contorno"
+                      : "Sombra"}
+                </label>
+              ))}
+              <div className="subtitle-preview">
+                <Subtitle
+                  text="Assim suas legendas aparecerão."
+                  style={settings.subtitles}
+                />
+              </div>
+              <p>
+                A faixa precisa ser disponibilizada pelo vídeo. Fontes usam
+                alternativas do sistema quando necessário.
+              </p>
+            </section>
+          )}
+          {tab === "Listas IPTV" && <SourceSettings />}
+          {tab === "EPG" && (
+            <section>
+              <h2>Guia de programação</h2>
+              <label>
+                Fonte
+                <select
+                  value={selectedSource?.id || ""}
+                  onChange={(e) => setEpgSource(e.target.value)}
+                >
+                  {sources.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {selectedSource ? (
+                <form
+                  key={selectedSource.id}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const data = new FormData(e.currentTarget);
+                    const source = {
+                      ...selectedSource,
+                      epg: String(data.get("epg") || ""),
+                    };
+                    void run(async () => {
+                      await db.sources.put(source);
+                      setNotice("EPG salvo.");
+                    });
+                  }}
+                >
+                  <label>
+                    URL XMLTV / EPG
+                    <input
+                      name="epg"
+                      type="url"
+                      defaultValue={selectedSource.epg || ""}
+                    />
+                  </label>
+                  <div className="actions">
+                    <button>Salvar EPG</button>
+                    <button
+                      type="button"
+                      disabled={busy || !selectedSource.epg}
+                      onClick={() => updateEpg(selectedSource)}
+                    >
+                      Atualizar somente EPG
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        run(async () => {
+                          await db.epg
+                            .where("sourceId")
+                            .equals(selectedSource.id)
+                            .delete();
+                        })
+                      }
+                    >
+                      Limpar EPG desta fonte
+                    </button>
+                  </div>
+                  <label>
+                    Importar arquivo XMLTV
+                    <input
+                      type="file"
+                      accept=".xml,.xmltv"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file)
+                          void run(async () => {
+                            if (file.size > 64 * 1048576) throw Error();
+                            const { parseXMLTV } = await import("../epg/xmltv");
+                            const rows = await parseXMLTV(
+                              await file.text(),
+                              selectedSource.id,
+                            );
+                            await db.epg.bulkPut(rows);
+                            setNotice(`${rows.length} programas importados`);
+                          });
+                      }}
+                    />
+                  </label>
+                </form>
+              ) : (
+                <p>Adicione uma fonte primeiro.</p>
+              )}
+              <p>
+                A associação manual está disponível nos detalhes do canal. Os
+                horários seguem o fuso do dispositivo.
+              </p>
+            </section>
+          )}
+          {tab === "VPN" && (
+            <section>
+              <h2>Rede e WireGuard</h2>
+              <p>
+                A conexão VPN é estabelecida no roteador ou gateway externo. A
+                TV não cria um túnel WireGuard de sistema.
+              </p>
+              <label>
+                Gateway HTTPS
+                <input
+                  type="url"
+                  value={settings.gatewayUrl}
+                  onChange={(e) => save({ gatewayUrl: e.target.value })}
+                />
+              </label>
+              <label>
+                Token do gateway
+                <input
+                  type="password"
+                  value={settings.gatewayToken}
+                  onChange={(e) => save({ gatewayToken: e.target.value })}
+                />
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.gatewayEnabled}
+                  onChange={(e) => save({ gatewayEnabled: e.target.checked })}
+                />{" "}
+                Usar gateway nas fontes selecionadas
+              </label>
               <button
-                type="button"
                 onClick={() =>
                   run(async () => {
-                    const items = await importSource(form);
-                    setMessage(`Conexão válida: ${items.length} itens`);
+                    const url = new URL("/health", settings.gatewayUrl);
+                    if (url.protocol !== "https:") throw Error();
+                    const r = await fetch(url, {
+                      headers: {
+                        Authorization: `Bearer ${settings.gatewayToken}`,
+                      },
+                      signal: AbortSignal.timeout(10000),
+                    });
+                    if (!r.ok) throw Error();
+                    const result = await r.json();
+                    setNotice(
+                      `Gateway acessível · WireGuard: ${result.vpn === "connected" ? "peer com handshake recente" : result.vpn === "disconnected" ? "desconectado" : "não verificado"}`,
+                    );
                   })
                 }
               >
-                Testar conexão
+                Verificar conexão real
               </button>
-              <button>Salvar e importar</button>
-              <button type="button" onClick={() => setForm(null)}>
-                Cancelar
-              </button>
-            </div>
-          </form>
-        </section>
-      )}
-      <section>
-        <h2>Player e aparência</h2>
-        <div className="settings-grid">
-          <label>
-            Player
-            <select
-              value={settings.player}
-              onChange={(e) =>
-                configure({
-                  ...settings,
-                  player: e.target.value as "auto" | "html5",
-                })
-              }
-            >
-              <option value="auto">
-                AVPlay na Samsung / HTML5 no navegador
-              </option>
-              <option value="html5">HTML5</option>
-            </select>
-          </label>
-          {(["initialBuffer", "resumeBuffer"] as const).map((key) => (
-            <label key={key}>
-              {key === "initialBuffer"
-                ? "Buffer inicial"
-                : "Buffer de retomada"}
-              <select
-                value={settings[key]}
-                onChange={(e) =>
-                  configure({ ...settings, [key]: +e.target.value })
-                }
+              <h3>Perfil WireGuard</h3>
+              {vpnProfile && (
+                <p>
+                  Perfil importado: {vpnProfile.name} ·{" "}
+                  {vpnProfile.addresses.join(", ")} ·{" "}
+                  {vpnProfile.peers
+                    .map((p) => p.endpoint)
+                    .filter(Boolean)
+                    .join(", ")}
+                  <br />
+                  Chave privada oculta. Consulte a conexão real no gateway.
+                </p>
+              )}
+              <p>
+                Envie o arquivo .conf pelo painel no navegador. Chaves privadas
+                ficam ocultas. Ativação exige gateway com controle WireGuard
+                habilitado e permissões no servidor.
+              </p>
+              <p>
+                Quando a fonte exige gateway, o app não muda silenciosamente
+                para conexão direta.
+              </p>
+            </section>
+          )}
+          {tab === "Dispositivo" && (
+            <section>
+              <h2>Seu dispositivo</h2>
+              <dl className="device-info">
+                <dt>IP da TV</dt>
+                <dd>{identity.ip || "Indisponível neste ambiente"}</dd>
+                <dt>Endereço MAC</dt>
+                <dd>{identity.mac || "Não disponibilizado pelo sistema"}</dd>
+                <dt>Identificador</dt>
+                <dd>{identity.id}</dd>
+                <dt>Device Key</dt>
+                <dd>
+                  {showKey ? identity.key : "•••• •••• •••• ••••"}{" "}
+                  <button onClick={() => setShowKey((v) => !v)}>
+                    {showKey ? "Ocultar chave" : "Mostrar chave"}
+                  </button>
+                </dd>
+              </dl>
+              <p>
+                A Device Key autoriza o gerenciamento deste aplicativo.
+                Compartilhe somente com quem pode alterar suas listas.
+              </p>
+              <h3>Painel pelo navegador</h3>
+              <p>
+                O serviço de gerenciamento deve estar em um computador ou
+                servidor da mesma rede e permanecer ligado para usar o painel. A
+                TV continua reproduzindo suas fontes com o serviço desligado.
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const value = String(
+                    new FormData(e.currentTarget).get("managerUrl") || "",
+                  );
+                  try {
+                    const u = new URL(value);
+                    if (
+                      !["http:", "https:"].includes(u.protocol) ||
+                      u.username ||
+                      u.password
+                    )
+                      throw Error();
+                    void save({ managerUrl: u.origin, managerRevision: 0 });
+                  } catch {
+                    setNotice("Informe um URL HTTP ou HTTPS valido.");
+                  }
+                }}
               >
-                {[0, 5, 10, 15, 20, 30].map((n) => (
-                  <option key={n} value={n}>
-                    {n ? `${n} segundos` : "Automático"}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
-          <label>
-            Cor principal
-            <input
-              type="color"
-              value={settings.accent}
-              onChange={(e) =>
-                configure({ ...settings, accent: e.target.value })
-              }
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={settings.retry}
-              onChange={(e) =>
-                configure({ ...settings, retry: e.target.checked })
-              }
-            />{" "}
-            Reconectar até 3 vezes
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={settings.restoreSection}
-              onChange={(e) =>
-                configure({ ...settings, restoreSection: e.target.checked })
-              }
-            />{" "}
-            Abrir na última seção
-          </label>
+                <label>
+                  URL do painel
+                  <input
+                    name="managerUrl"
+                    type="url"
+                    defaultValue={settings.managerUrl}
+                    placeholder="http://IP_DO_COMPUTADOR:8790"
+                  />
+                </label>
+                <button>Conectar painel</button>
+                <button
+                  type="button"
+                  onClick={() => save({ managerUrl: "", managerRevision: 0 })}
+                >
+                  Desconectar painel
+                </button>
+              </form>
+              <p role="status">{managerStatus}</p>
+              {settings.managerUrl && (
+                <p className="panel-address">
+                  {settings.managerUrl}/?device={identity.id}
+                </p>
+              )}
+              <p>
+                Use a Device Key para entrar no painel. Prefira HTTPS; HTTP na
+                rede local não criptografa os dados.
+              </p>
+            </section>
+          )}
+          {tab === "Armazenamento" && (
+            <section>
+              <h2>Armazenamento e cache</h2>
+              <p>
+                O catálogo é compactado. O limite abaixo não aumenta a quota que
+                o sistema concede à TV.
+              </p>
+              <label>
+                Limite alvo de metadados (MB)
+                <input
+                  type="number"
+                  min="10"
+                  max="500"
+                  value={settings.cacheMB}
+                  onChange={(e) =>
+                    save({
+                      cacheMB: Math.max(10, Math.min(500, +e.target.value)),
+                    })
+                  }
+                />
+              </label>
+              <div className="actions">
+                <button
+                  onClick={() =>
+                    run(async () => {
+                      const native = await navigator.storage?.estimate();
+                      const chunks = await db.catalog.toArray(),
+                        images = await db.images.toArray();
+                      setEstimate(
+                        `Catálogo compactado: ${(chunks.reduce((n, c) => n + c.payload.size, 0) / 1048576).toFixed(1)} MB · Imagens: ${(images.reduce((n, c) => n + c.size, 0) / 1048576).toFixed(1)} MB · Origem: ${((native?.usage || 0) / 1048576).toFixed(1)} / ${((native?.quota || 0) / 1048576).toFixed(0)} MB`,
+                      );
+                    })
+                  }
+                >
+                  Estimar tamanho
+                </button>
+                <button
+                  onClick={() =>
+                    run(async () => {
+                      await db.images.clear();
+                      setNotice("Imagens em cache removidas.");
+                    })
+                  }
+                >
+                  Limpar imagens
+                </button>
+                <button
+                  onClick={() =>
+                    run(async () => {
+                      const rows = await db.media.toArray();
+                      await db.catalog.clear();
+                      await db.media.bulkDelete(
+                        rows
+                          .filter(
+                            (m) =>
+                              !m.favorite &&
+                              !m.lastWatched &&
+                              !m.customized &&
+                              !m.watched &&
+                              !m.position,
+                          )
+                          .map((m) => m.id),
+                      );
+                      setNotice(
+                        "Catálogo limpo. Favoritos e histórico preservados.",
+                      );
+                    })
+                  }
+                >
+                  Limpar catálogo sem histórico
+                </button>
+              </div>
+              <p>{estimate}</p>
+            </section>
+          )}
+          {tab === "Sobre" && (
+            <section>
+              <h2>TOP PLAYER 1.1.0</h2>
+              <p>
+                Reprodutor pessoal para Samsung Smart TV · Tizen 8, 9 e 10 como
+                alvo.
+              </p>
+              <p>
+                {(window as any).webapis?.avplay
+                  ? "Samsung AVPlay disponível"
+                  : "Reprodução HTML5 no navegador"}
+              </p>
+              <p className="technical">{navigator.userAgent}</p>
+              <p>
+                Credenciais locais ficam no armazenamento do dispositivo sem
+                criptografia própria. O diagnóstico não mostra senhas ou URLs
+                sensíveis.
+              </p>
+              <h3>Metadados adicionais</h3>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.tmdbEnabled}
+                  onChange={(e) => save({ tmdbEnabled: e.target.checked })}
+                />{" "}
+                Permitir pesquisa de metadados no TMDB
+              </label>
+              <label>
+                Token de leitura TMDB (Bearer)
+                <input
+                  type="password"
+                  value={settings.tmdbToken}
+                  onChange={(e) => save({ tmdbToken: e.target.value })}
+                />
+              </label>
+              <p>
+                Os metadados da sua fonte têm prioridade. A pesquisa externa só
+                ocorre por ação nos detalhes do conteúdo. Este produto usa a API
+                TMDB, mas não é endossado ou certificado pelo TMDB.
+              </p>
+              <a
+                href="https://www.themoviedb.org"
+                target="_blank"
+                rel="noreferrer"
+              >
+                The Movie Database
+              </a>
+            </section>
+          )}
+          <p role="status">{notice}</p>
         </div>
-        <p>
-          O buffer depende do formato e da TV. Cache de catálogo não armazena
-          vídeo.
-        </p>
-      </section>
-      <section>
-        <h2>Cache e EPG</h2>
-        <button
-          disabled={busy || !sources.some((s) => s.enabled && s.epg)}
-          onClick={() => {
-            const source = sources.find((s) => s.enabled && s.epg);
-            if (source) void updateEpg(source);
-          }}
-        >
-          Atualizar somente EPG
-        </button>
-        <label>
-          Importar arquivo XMLTV (primeira fonte ativa)
-          <input
-            type="file"
-            accept=".xml,.xmltv"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              const source = sources.find((s) => s.enabled);
-              if (!file || !source) {
-                setMessage("Cadastre uma fonte ativa antes de importar EPG.");
-                return;
-              }
-              void run(async () => {
-                if (file.size > 64 * 1048576) throw Error();
-                const rows = await parseXMLTV(await file.text(), source.id);
-                await db.transaction("rw", db.epg, async () => {
-                  await db.epg.where("sourceId").equals(source.id).delete();
-                  await db.epg.bulkPut(rows);
-                });
-                setMessage(
-                  `${rows.length} programas importados para ${source.name}`,
-                );
-              });
-            }}
-          />
-        </label>
-        <label>
-          Limite de metadados (MB)
-          <input
-            type="number"
-            min="10"
-            max="500"
-            value={settings.cacheMB}
-            onChange={(e) =>
-              configure({
-                ...settings,
-                cacheMB: Math.max(10, Math.min(500, +e.target.value)),
-              })
-            }
-          />
-        </label>
-        <div className="actions">
-          <button
-            onClick={() =>
-              run(async () => {
-                const estimate = await navigator.storage?.estimate();
-                const catalog = await db.catalog.toArray();
-                const metadata =
-                  catalog.reduce((sum, chunk) => sum + chunk.payload.size, 0) +
-                  new Blob([
-                    JSON.stringify(await db.media.toArray()),
-                    JSON.stringify(await db.epg.toArray()),
-                  ]).size;
-                const images = await db.images.toArray();
-                const imageBytes = images.reduce(
-                  (sum, row) => sum + row.size,
-                  0,
-                );
-                setSize(
-                  `${(metadata / 1048576).toFixed(2)} MB de metadados; ${(imageBytes / 1048576).toFixed(2)} MB de imagens; armazenamento da origem: ${((estimate?.usage || 0) / 1048576).toFixed(2)} MB`,
-                );
-              })
-            }
-          >
-            Estimar tamanho
-          </button>
-          <button onClick={() => run(() => db.epg.clear())}>Limpar EPG</button>
-          <button
-            onClick={() =>
-              run(async () => {
-                await db.images.clear();
-              })
-            }
-          >
-            Limpar imagens em cache
-          </button>
-          <button
-            onClick={() =>
-              run(async () => {
-                const items = await db.media.toArray();
-                await db.catalog.clear();
-                await db.media.bulkDelete(
-                  items
-                    .filter((m) => !m.favorite && !m.lastWatched)
-                    .map((m) => m.id),
-                );
-              })
-            }
-          >
-            Limpar catálogo sem histórico
-          </button>
-        </div>
-        <p>{size}</p>
-      </section>
-      <section>
-        <h2>Rede e VPN</h2>
-        <p>WireGuard deve estar configurado no servidor ou roteador externo.</p>
-        <label>
-          Gateway HTTPS
-          <input
-            type="url"
-            value={settings.gatewayUrl}
-            onChange={(e) =>
-              configure({ ...settings, gatewayUrl: e.target.value })
-            }
-          />
-        </label>
-        <label>
-          Token
-          <input
-            type="password"
-            value={settings.gatewayToken}
-            onChange={(e) =>
-              configure({ ...settings, gatewayToken: e.target.value })
-            }
-          />
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={settings.gatewayEnabled}
-            onChange={(e) =>
-              configure({ ...settings, gatewayEnabled: e.target.checked })
-            }
-          />{" "}
-          Usar gateway nas fontes selecionadas
-        </label>
-        <button
-          onClick={() =>
-            run(async () => {
-              const u = new URL("/health", settings.gatewayUrl);
-              if (u.protocol !== "https:") throw Error();
-              const r = await fetch(u, {
-                headers: { Authorization: `Bearer ${settings.gatewayToken}` },
-                signal: AbortSignal.timeout(10000),
-              });
-              if (!r.ok) throw Error();
-              const data = await r.json();
-              setMessage(
-                `Gateway acessível · VPN: ${data.vpn === "connected" ? "conectada" : data.vpn === "disconnected" ? "desconectada" : "estado não verificado"}`,
-              );
-            })
-          }
-        >
-          Verificar estado real
-        </button>
-      </section>
-      <section>
-        <h2>Diagnóstico</h2>
-        <p>
-          TOP PLAYER 1.0.0 ·{" "}
-          {(window as any).webapis?.avplay
-            ? "Samsung AVPlay disponível"
-            : "Navegador / HTML5"}
-        </p>
-        <p>{navigator.userAgent}</p>
-        <p>
-          Credenciais persistem no armazenamento local do dispositivo, sem
-          criptografia própria. Não há registro de URLs ou senhas no
-          diagnóstico.
-        </p>
-      </section>
-      <p role="status">{message}</p>
-    </>
+      </div>
+    </div>
   );
 }

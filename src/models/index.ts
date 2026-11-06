@@ -18,6 +18,13 @@ export interface Media {
   added: number;
   favorite?: boolean;
   customized?: boolean;
+  banner?: string;
+  genre?: string;
+  ageRating?: string;
+  cast?: string[];
+  director?: string;
+  rating?: number;
+  variants?: Partial<Record<Exclude<StreamFormat, "auto">, string>>;
   position?: number;
   watched?: boolean;
   lastWatched?: number;
@@ -49,7 +56,41 @@ export interface Programme {
   end: number;
   description?: string;
 }
+export type StreamFormat = "auto" | "ts" | "hls" | "mp4" | "dash";
+export interface SubtitleStyle {
+  enabled: boolean;
+  color: string;
+  size: number;
+  font: "Arial" | "Verdana" | "Georgia" | "monospace";
+  bold: boolean;
+  background: string;
+  opacity: number;
+  outline: boolean;
+  shadow: boolean;
+  position: "bottom" | "middle" | "top";
+}
+export const subtitleDefaults: SubtitleStyle = {
+  enabled: true,
+  color: "#ffffff",
+  size: 44,
+  font: "Arial",
+  bold: true,
+  background: "#000000",
+  opacity: 0.55,
+  outline: true,
+  shadow: true,
+  position: "bottom",
+};
 export interface Settings {
+  visualVersion: number;
+  theme: "black" | "graphite";
+  streamFormat: StreamFormat;
+  subtitles: SubtitleStyle;
+  autoNext: boolean;
+  managerUrl: string;
+  managerRevision: number;
+  tmdbEnabled: boolean;
+  tmdbToken: string;
   initialBuffer: number;
   resumeBuffer: number;
   retry: boolean;
@@ -63,11 +104,20 @@ export interface Settings {
   restoreSection: boolean;
 }
 export const defaults: Settings = {
+  visualVersion: 2,
+  theme: "black",
+  streamFormat: "auto",
+  subtitles: subtitleDefaults,
+  autoNext: true,
+  managerUrl: "",
+  managerRevision: 0,
+  tmdbEnabled: false,
+  tmdbToken: "",
   initialBuffer: 0,
   resumeBuffer: 10,
   retry: true,
   player: "auto",
-  accent: "#68ef9b",
+  accent: "#ef3340",
   gatewayUrl: "",
   gatewayToken: "",
   gatewayEnabled: false,

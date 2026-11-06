@@ -1,3 +1,4 @@
+import { normalizeMedia } from "../models/catalog";
 import Dexie, { type Table } from "dexie";
 import type { Media, Source, Programme, Settings } from "../models";
 interface CatalogChunk {
@@ -61,6 +62,7 @@ async function mediaBatches(visit: (batch: Media[]) => void) {
   }
 }
 export async function loadCatalog() {
+  const sources = new Map((await db.sources.toArray()).map((s) => [s.id, s]));
   const overlays = new Map((await db.media.toArray()).map((m) => [m.id, m]));
   const items = new Map<string, Media>();
   for (const chunk of await db.catalog.toArray()) {
@@ -80,6 +82,14 @@ export async function loadCatalog() {
               image: base.image || personal.image,
               description: base.description || personal.description,
               year: base.year || personal.year,
+              banner: personal.banner || base.banner,
+              genre: personal.genre || base.genre,
+              ageRating: personal.ageRating || base.ageRating,
+              cast: personal.cast || base.cast,
+              director: personal.director || base.director,
+              rating: personal.rating ?? base.rating,
+              variants: { ...base.variants, ...personal.variants },
+              tvgId: personal.tvgId || base.tvgId,
               ...(personal.customized
                 ? { kind: personal.kind, customized: true }
                 : {}),
@@ -90,7 +100,9 @@ export async function loadCatalog() {
     }
   }
   for (const m of overlays.values()) items.set(m.id, m);
-  return [...items.values()];
+  return [...items.values()].map((m) =>
+    normalizeMedia(m, sources.get(m.sourceId)),
+  );
 }
 export async function replaceCatalog(
   sourceId: string,

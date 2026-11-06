@@ -66,3 +66,9 @@ Detalhes: [instalação](docs/INSTALACAO_TIZEN.md), [fontes](docs/CONFIGURACAO_F
 ## Validação de catálogo na TV
 
 A importação de uma biblioteca com 205.469 entradas M3U resultou em 210.617 registros normalizados, incluindo agrupamentos de séries. Na mesma TV, 1.567 programas XMLTV foram importados e a quota informada pelo Web Engine foi de 80 MB, com uso observado de aproximadamente 51 MB após a migração. Esses números são uma verificação pontual de persistência/importação, não garantia para outras fontes ou modelos. As credenciais e os endereços da fonte pessoal não fazem parte do repositório. Reprodução audiovisual em AVPlay ainda exige validação separada.
+
+## Atualização 1.1.0
+
+Interface própria preta/vermelha com fontes maiores, nove abas de configurações, cores por paleta/hexadecimal e legendas estilizadas. TV ao vivo possui categorias e canais separados, prévia persistente e tela cheia sem reabrir o stream. Filmes e séries têm categorias próprias, detalhes e retomada. Metadados externos exigem token TMDB e seleção explícita; dados da fonte têm prioridade. Formatos usam somente URLs reais fornecidas pela fonte, sujeitos aos codecs do dispositivo.
+
+O painel para computador/celular é um serviço local separado: [instruções](manager/README.md). Os certificados, credenciais pessoais e pacotes assinados não fazem parte do repositório. A instalação de desenvolvimento não fixa automaticamente o aplicativo na barra Home da Samsung: use Apps → TOP PLAYER → Adicionar à Página Inicial, se essa opção estiver disponível no modelo.

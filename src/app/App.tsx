@@ -1,99 +1,151 @@
+import { startManagement } from "../services/managementClient";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "./store";
+import { SettingsScreen } from "../screens/Settings";
+import { LiveTV } from "../screens/LiveTV";
+import { Catalog } from "../screens/Catalog";
+import { Details } from "../screens/Details";
+import { Player } from "../screens/Player";
+import { Keyboard } from "../components/Keyboard";
+import { MediaCard } from "../components/MediaCard";
+import { installRemote } from "../navigation/focus";
 import {
   receiveProvisioning,
   provisioningReceipt,
 } from "../services/provisioning";
-import { PosterImage } from "../components/PosterImage";
-import { Guide } from "../components/Guide";
-import { Keyboard } from "../components/Keyboard";
-import { useEffect, useRef, useState } from "react";
-import { useStore } from "./store";
-import { SettingsScreen } from "../screens/Settings";
-import { Player } from "../screens/Player";
-import { installRemote } from "../navigation/focus";
 import type { Media } from "../models";
-import { nowNext } from "../epg/xmltv";
-import { episodes, movieInfo } from "../providers/XtreamProvider";
-import { db } from "../database/db";
-const sections = [
-  "Início",
-  "TV ao Vivo",
-  "Filmes",
-  "Séries",
-  "Favoritos",
-  "Pesquisar",
-  "Configurações",
+const navigation = [
+  ["⌂", "Início"],
+  ["◉", "TV ao Vivo"],
+  ["▣", "Filmes"],
+  ["▤", "Séries"],
+  ["☆", "Favoritos"],
+  ["⌕", "Pesquisar"],
+  ["⚙", "Configurações"],
 ];
 export function App() {
   const {
     items,
     sources,
-    epg,
-    load,
-    patch,
     settings,
     configure,
+    load,
     refresh,
+    patch,
     message,
     busy,
   } = useStore();
-  const [guideVisible, setGuideVisible] = useState(false);
   const [section, setSection] = useState("Início"),
-    [query, setQuery] = useState(""),
-    [search, setSearch] = useState(""),
-    [category, setCategory] = useState("Todas"),
-    [sort, setSort] = useState("recent"),
-    [page, setPage] = useState(0),
+    [settingsTab, setSettingsTab] = useState("Geral"),
     [detail, setDetail] = useState<Media | null>(null),
-    [playing, setPlaying] = useState<Media | null>(null),
+    [playing, setPlaying] = useState<{ item: Media; startAt?: number } | null>(
+      null,
+    ),
+    [presentation, setPresentation] = useState<"preview" | "fullscreen">(
+      "fullscreen",
+    ),
     [exit, setExit] = useState(false),
     [notice, setNotice] = useState(""),
-    [season, setSeason] = useState<number>(1);
+    [loaded, setLoaded] = useState(false);
   const previous = useRef<HTMLElement | null>(null),
-    previousChannel = useRef<Media | null>(null);
+    liveRows = useRef<Media[]>([]),
+    previousChannel = useRef<Media | null>(null),
+    navRef = useRef<HTMLElement | null>(null);
+  const visible = useMemo(() => {
+    const enabled = new Set(sources.filter((s) => s.enabled).map((s) => s.id));
+    return items.filter((m) => enabled.has(m.sourceId));
+  }, [items, sources]);
+  const movies = useMemo(
+      () => visible.filter((m) => m.kind === "movie"),
+      [visible],
+    ),
+    series = useMemo(
+      () => visible.filter((m) => m.kind === "series"),
+      [visible],
+    ),
+    live = useMemo(() => visible.filter((m) => m.kind === "live"), [visible]),
+    favorites = useMemo(() => visible.filter((m) => m.favorite), [visible]),
+    continuing = useMemo(
+      () =>
+        visible
+          .filter((m) => m.kind !== "live" && m.position && !m.watched)
+          .sort((a, b) => (b.lastWatched || 0) - (a.lastWatched || 0))
+          .slice(0, 12),
+      [visible],
+    );
+  const featured = movies.find((m) => m.image) || movies[0];
   useEffect(() => {
     void (async () => {
-      const provisioned = await receiveProvisioning();
-      await load();
-      const savedSettings = useStore.getState().settings;
-      if (savedSettings.restoreSection) setSection(savedSettings.lastSection);
-      const initialSource =
-        provisioned ||
-        useStore.getState().sources.find((s) => s.enabled && !s.updated);
-      if (initialSource) await refresh(initialSource);
-      if (provisioned) {
-        const state = useStore.getState();
-        await provisioningReceipt(import.meta.env.VITE_SETUP_URL, {
-          phase: "imported",
-          items: state.items.filter((m) => m.sourceId === provisioned.id)
-            .length,
-          programmes: state.epg.filter((p) => p.sourceId === provisioned.id)
-            .length,
-          result: state.message.startsWith("Falha") ? "source-error" : "ok",
-        });
+      try {
+        const source = await receiveProvisioning();
+        await load();
+        setLoaded(true);
+        const current = useStore.getState();
+        if (current.settings.restoreSection)
+          setSection(current.settings.lastSection);
+        const initial =
+          source || current.sources.find((s) => s.enabled && !s.updated);
+        if (initial) await refresh(initial);
+        if (source) {
+          const state = useStore.getState();
+          await provisioningReceipt(import.meta.env.VITE_SETUP_URL, {
+            phase: "imported",
+            items: state.items.filter((m) => m.sourceId === source.id).length,
+            programmes: state.epg.filter((p) => p.sourceId === source.id)
+              .length,
+            result: state.message.startsWith("Falha") ? "source-error" : "ok",
+          });
+        }
+      } catch {
+        setNotice(
+          "Não foi possível abrir a biblioteca local. Reinicie o aplicativo.",
+        );
+        setLoaded(true);
       }
     })();
   }, []);
   useEffect(() => {
-    const t = setTimeout(() => setSearch(query), 250);
-    return () => clearTimeout(t);
-  }, [query]);
-  useEffect(() => {
-    setPage(0);
-  }, [search, category, section, sort]);
+    if (loaded) return startManagement();
+  }, [loaded]);
   useEffect(() => {
     document.documentElement.style.setProperty("--accent", settings.accent);
-  }, [settings.accent]);
+    document.documentElement.dataset.theme = settings.theme;
+  }, [settings.accent, settings.theme]);
+  useEffect(() => {
+    navRef.current?.querySelector<HTMLElement>("button")?.focus();
+    const t = setInterval(() => {
+      const state = useStore.getState();
+      if (document.hidden || state.busy) return;
+      const source = state.sources.find(
+        (s) =>
+          s.enabled &&
+          s.interval > 0 &&
+          Date.now() - (s.updated || 0) > s.interval * 3600000,
+      );
+      if (source) void state.refresh(source);
+    }, 60000);
+    return () => clearInterval(t);
+  }, []);
+  const stop = () => setPlaying(null);
   const back = () => {
+    if (exit) {
+      setExit(false);
+      return;
+    }
     if (playing) {
-      setPlaying(null);
+      if (playing.item.kind === "live" && presentation === "fullscreen") {
+        setPresentation("preview");
+        requestAnimationFrame(() =>
+          document
+            .querySelector<HTMLElement>(".live-channel.is-playing")
+            ?.focus(),
+        );
+      } else stop();
       return;
     }
     if (detail) {
       setDetail(null);
-      return;
-    }
-    if (exit) {
-      setExit(false);
+      requestAnimationFrame(() => previous.current?.focus());
       return;
     }
     if (section !== "Início") {
@@ -102,137 +154,53 @@ export function App() {
     }
     setExit(true);
   };
-  useEffect(() => installRemote(back), [playing, detail, exit, section]);
+  useEffect(
+    () => installRemote(back),
+    [playing, presentation, detail, section, exit],
+  );
   useEffect(() => {
-    if (playing || detail || exit) {
+    if (detail || exit)
       document.querySelector<HTMLElement>('[role="dialog"] button')?.focus();
-    } else previous.current?.focus();
-  }, [playing, detail, exit]);
-  useEffect(() => {
-    document.querySelector<HTMLElement>("nav button")?.focus();
-    const tick = setInterval(() => {
-      if (document.hidden || useStore.getState().busy) return;
-      const source = useStore
-        .getState()
-        .sources.find(
-          (s) =>
-            s.enabled &&
-            s.interval > 0 &&
-            Date.now() - (s.updated || 0) > s.interval * 3600000,
-        );
-      if (source) void refresh(source);
-    }, 60000);
-    return () => clearInterval(tick);
-  }, []);
-  const selectSection = (s: string) => {
-    setSection(s);
-    setCategory("Todas");
-    void configure({ ...settings, lastSection: s });
+  }, [detail, exit]);
+  const navigate = (name: string, tab = "Geral") => {
+    if (playing && name !== "TV ao Vivo") stop();
+    setDetail(null);
+    setSection(name);
+    setSettingsTab(tab);
+    void configure({ ...settings, lastSection: name });
   };
-  const enabled = new Set(sources.filter((s) => s.enabled).map((s) => s.id));
-  const available = items.filter((m) => enabled.has(m.sourceId));
-  let filtered = available
-    .filter((m) =>
-      section === "TV ao Vivo"
-        ? m.kind === "live"
-        : section === "Filmes"
-          ? m.kind === "movie"
-          : section === "Séries"
-            ? m.kind === "series" && !m.episode
-            : section === "Favoritos"
-              ? m.favorite
-              : true,
-    )
-    .filter(
-      (m) =>
-        (category === "Todas" || m.category === category) &&
-        (!search ||
-          m.title
-            .toLocaleLowerCase("pt-BR")
-            .includes(search.toLocaleLowerCase("pt-BR"))),
-    );
-  filtered.sort((a, b) =>
-    sort === "alpha"
-      ? a.title.localeCompare(b.title, "pt-BR")
-      : b.added - a.added,
-  );
-  const cards = (rows: Media[]) => (
-    <div className="cards">
-      {rows.map((m) => (
-        <button
-          className={`card ${m.kind === "live" ? "channel" : ""}`}
-          key={m.id}
-          onClick={() => {
-            previous.current = document.activeElement as HTMLElement;
-            setSeason(m.season || 1);
-            setDetail(m);
-          }}
-        >
-          <div className="poster">
-            {m.image ? (
-              <PosterImage url={m.image} />
-            ) : (
-              <span className="monogram">
-                {m.kind === "live" ? "◉" : m.title.slice(0, 2).toUpperCase()}
-              </span>
-            )}
-            <span className="badge">
-              {m.favorite ? "★ " : ""}
-              {m.kind === "live"
-                ? "AO VIVO"
-                : m.kind === "movie"
-                  ? "FILME"
-                  : "SÉRIE"}
-            </span>
-            {!!m.position && !!m.duration && (
-              <progress max={m.duration} value={m.position} />
-            )}
-          </div>
-          <strong>
-            {m.series && m.episode
-              ? `${m.series} · S${m.season} E${m.episode}`
-              : m.title}
-          </strong>
-          <small>
-            {m.category}
-            {m.watched ? " · Assistido" : ""}
-          </small>
-          {m.kind === "live" && (
-            <small>
-              {nowNext(
-                epg.filter((p) => p.sourceId === m.sourceId),
-                m.tvgId || "",
-              ).current?.title || "Programação indisponível"}
-            </small>
-          )}
-        </button>
-      ))}
-    </div>
-  );
-  const start = (m: Media) => {
+  const select = (m: Media) => {
+    previous.current = document.activeElement as HTMLElement;
+    setDetail(m);
+  };
+  const play = (m: Media, startAt?: number, preview = false) => {
     if (!m.url) {
-      setNotice(
-        "O servidor não forneceu URL de reprodução. Cadastre um link documentado ou solicite ao fornecedor.",
-      );
+      setNotice("A fonte não forneceu URL de reprodução.");
       return;
     }
-    setPlaying(m);
+    previous.current = document.activeElement as HTMLElement;
+    setPresentation(preview ? "preview" : "fullscreen");
+    setPlaying({ item: m, startAt });
   };
   const channel = (delta: number) => {
-    const rows = available.filter((m) => m.kind === "live" && m.url);
-    const index = rows.findIndex((m) => m.id === playing?.id);
+    const rows = liveRows.current.length ? liveRows.current : live;
+    const idx = rows.findIndex((m) => m.id === playing?.item.id);
     if (rows.length) {
-      previousChannel.current = playing;
-      setPlaying(rows[(index + delta + rows.length) % rows.length]);
+      previousChannel.current = playing?.item || null;
+      play(
+        rows[(idx + delta + rows.length) % rows.length],
+        undefined,
+        presentation === "preview",
+      );
     }
   };
   const nextEpisode = () => {
     if (!playing) return;
-    const next = available
+    const rows = series
       .filter(
         (m) =>
-          m.sourceId === playing.sourceId &&
-          m.series === playing.series &&
+          m.sourceId === playing.item.sourceId &&
+          m.series === playing.item.series &&
           m.episode &&
           m.url,
       )
@@ -241,465 +209,276 @@ export function App() {
           (a.season || 0) - (b.season || 0) ||
           (a.episode || 0) - (b.episode || 0),
       );
-    const index = next.findIndex((m) => m.id === playing.id);
-    if (index >= 0 && next[index + 1]) setPlaying(next[index + 1]);
-    else setPlaying(null);
+    const index = rows.findIndex((m) => m.id === playing.item.id);
+    if (index >= 0 && rows[index + 1]) play(rows[index + 1], 0);
+    else stop();
   };
-  const related = detail
-    ? available
-        .filter(
-          (m) =>
-            m.sourceId === detail.sourceId &&
-            m.series === (detail.series || detail.title) &&
-            m.episode,
-        )
-        .sort(
-          (a, b) =>
-            (a.season || 0) - (b.season || 0) ||
-            (a.episode || 0) - (b.episode || 0),
-        )
-    : [];
-  const guide = detail
-    ? nowNext(
-        epg.filter((p) => p.sourceId === detail.sourceId),
-        detail.tvgId || "",
-      )
-    : { current: undefined, next: undefined };
+  const row = (title: string, rows: Media[]) =>
+    rows.length ? (
+      <section className="home-row">
+        <h2>{title}</h2>
+        <div className="horizontal-cards">
+          {rows.slice(0, 12).map((m) => (
+            <MediaCard key={m.id} item={m} onSelect={select} />
+          ))}
+        </div>
+      </section>
+    ) : null;
   return (
-    <div className="shell">
+    <div
+      className={`shell section-${section === "TV ao Vivo" ? "live" : "library"}`}
+    >
       <Keyboard />
-      <aside>
+      <aside className="app-sidebar">
         <div className="brand">
           <span>▶</span> TOP<span>PLAYER</span>
         </div>
         <p className="brand-sub">SEU UNIVERSO EM PLAY</p>
-        <nav>
-          {sections.map((s, i) => (
+        <nav ref={navRef} aria-label="Navegação principal">
+          {navigation.map(([icon, name]) => (
             <button
-              key={s}
-              className={section === s ? "selected" : ""}
-              onClick={() => selectSection(s)}
+              key={name}
+              aria-current={section === name ? "page" : undefined}
+              className={section === name ? "selected" : ""}
+              onClick={() => navigate(name)}
             >
-              <span>{["⌂", "◉", "▣", "▤", "☆", "⌕", "⚙"][i]}</span>
-              {s}
+              <span>{icon}</span>
+              {name}
             </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
           <i /> Biblioteca pessoal
           <small>
-            {available.length} títulos ·{" "}
+            {visible.length.toLocaleString("pt-BR")} registros ·{" "}
             {sources.filter((s) => s.enabled).length} fontes
           </small>
         </div>
       </aside>
       <main>
-        {section === "Configurações" ? (
-          <SettingsScreen />
-        ) : (
+        <div className="topline">
+          <span>
+            {section === "Início"
+              ? "BEM-VINDO AO SEU ESPAÇO"
+              : section.toUpperCase()}
+          </span>
+          <span>
+            TOP PLAYER <b>TV</b>
+          </span>
+        </div>
+        {!loaded && (
+          <p role="status" className="startup-status">
+            Carregando sua biblioteca local…
+          </p>
+        )}
+        {section === "Início" && (
           <>
-            <div className="topline">
-              <span>
-                {section === "Início"
-                  ? "BEM-VINDO AO SEU ESPAÇO"
-                  : section.toUpperCase()}
-              </span>
-              <span>
-                TOP PLAYER <b>TV</b>
-              </span>
-            </div>
-            {section === "Início" && (
-              <div className="hero">
-                <div className="hero-orbit" />
-                <span className="eyebrow">FEITO PARA SUA TELA GRANDE</span>
+            <div className="hero">
+              {featured?.image && (
+                <img
+                  className="hero-art"
+                  src={featured.banner || featured.image}
+                  alt=""
+                />
+              )}
+              <div className="hero-content">
+                <span className="eyebrow">
+                  {featured
+                    ? "DESTAQUE DA SUA BIBLIOTECA"
+                    : "FEITO PARA SUA TELA GRANDE"}
+                </span>
                 <h1>
-                  Seu conteúdo.
-                  <br />
-                  <em>O seu play.</em>
+                  {featured?.title || (
+                    <>
+                      Seu conteúdo.
+                      <br />
+                      <em>O seu play.</em>
+                    </>
+                  )}
                 </h1>
                 <p>
-                  Canais, filmes e séries reunidos em uma experiência que é sua.
+                  {featured?.description ||
+                    "Canais, filmes e séries reunidos em uma experiência que é sua."}
                 </p>
                 <div className="actions">
                   <button
                     className="primary"
                     onClick={() =>
-                      selectSection(
-                        sources.length ? "TV ao Vivo" : "Configurações",
-                      )
+                      featured
+                        ? select(featured)
+                        : navigate("Configurações", "Listas IPTV")
                     }
                   >
-                    {sources.length
-                      ? "Explorar canais"
+                    {featured
+                      ? "▶ Ver detalhes"
                       : "＋ Conectar minha primeira fonte"}
                   </button>
-                  <button onClick={() => selectSection("Favoritos")}>
+                  <button onClick={() => navigate("Favoritos")}>
                     ☆ Minha lista
                   </button>
                 </div>
-                <div className="hero-foot">
-                  TV AO VIVO <span>•</span> FILMES <span>•</span> SÉRIES
-                </div>
-              </div>
-            )}
-            {section !== "Início" && <h1>{section}</h1>}
-            {section === "Pesquisar" && (
-              <label className="search">
-                Encontre na sua biblioteca
-                <input
-                  autoFocus
-                  placeholder="Pesquisar títulos…"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </label>
-            )}
-            {section === "Início" && (
-              <>
-                {available.some((m) => m.position && !m.watched) && (
-                  <section>
-                    <h2>Continuar assistindo</h2>
-                    {cards(
-                      available
-                        .filter((m) => m.position && !m.watched)
-                        .sort(
-                          (a, b) => (b.lastWatched || 0) - (a.lastWatched || 0),
-                        )
-                        .slice(0, 8),
-                    )}
-                  </section>
-                )}
-                {available.some((m) => m.kind === "live" && m.favorite) && (
-                  <section>
-                    <h2>Seus canais favoritos</h2>
-                    {cards(
-                      available
-                        .filter((m) => m.kind === "live" && m.favorite)
-                        .slice(0, 8),
-                    )}
-                  </section>
-                )}
-              </>
-            )}
-            {section === "TV ao Vivo" && (
-              <>
-                <button onClick={() => setGuideVisible((v) => !v)}>
-                  {guideVisible ? "Ocultar guia" : "Abrir guia de programação"}
-                </button>
-                {guideVisible && (
-                  <Guide
-                    channels={filtered}
-                    programmes={epg}
-                    onSelect={(m) => {
-                      previous.current = document.activeElement as HTMLElement;
-                      setDetail(m);
-                    }}
-                  />
-                )}
-              </>
-            )}
-            <div className="catalog-heading">
-              <h2>
-                {section === "Início"
-                  ? "Sua biblioteca"
-                  : `${filtered.length} títulos`}
-              </h2>
-              <div className="actions">
-                <select
-                  aria-label="Categoria"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                >
-                  <option>Todas</option>
-                  {[...new Set(available.map((m) => m.category))]
-                    .sort()
-                    .map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                </select>
-                <select
-                  aria-label="Ordenação"
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value)}
-                >
-                  <option value="recent">Adicionados recentemente</option>
-                  <option value="alpha">Ordem alfabética</option>
-                </select>
               </div>
             </div>
-            {filtered.length ? (
-              cards(filtered.slice(page * 40, (page + 1) * 40))
-            ) : (
-              <div className="empty">
-                <span>＋</span>
-                <h2>
-                  {sources.length
-                    ? "Nenhum título nesta seleção"
-                    : "Sua próxima sessão começa aqui"}
-                </h2>
-                <p>
-                  {sources.length
-                    ? "Atualize suas fontes ou altere os filtros."
-                    : "Adicione uma playlist M3U, servidor IPTV ou link direto para organizar seu conteúdo."}
-                </p>
-                <button onClick={() => selectSection("Configurações")}>
-                  Gerenciar fontes
+            <div className="home-shortcuts">
+              {[
+                [
+                  "◉",
+                  "TV ao Vivo",
+                  `${live.length.toLocaleString("pt-BR")} canais`,
+                ],
+                [
+                  "▣",
+                  "Filmes",
+                  `${movies.length.toLocaleString("pt-BR")} filmes`,
+                ],
+                [
+                  "▤",
+                  "Séries",
+                  `${series.filter((m) => !m.episode).length.toLocaleString("pt-BR")} séries`,
+                ],
+                ["⚙", "Configurações", "Do seu jeito"],
+              ].map(([icon, name, count]) => (
+                <button key={name} onClick={() => navigate(name)}>
+                  <span>{icon}</span>
+                  <strong>{name}</strong>
+                  <small>{count}</small>
                 </button>
-              </div>
+              ))}
+            </div>
+            {row("Continuar assistindo", continuing)}
+            {row(
+              "Seus canais favoritos",
+              live.filter((m) => m.favorite),
             )}
-            {filtered.length > 40 && (
-              <div className="actions pagination">
+            {row(
+              "Filmes adicionados recentemente",
+              [...movies].sort((a, b) => b.added - a.added),
+            )}
+            {row(
+              "Séries adicionadas recentemente",
+              series
+                .filter((m) => !m.episode)
+                .sort((a, b) => b.added - a.added),
+            )}
+            {!visible.length && loaded && (
+              <div className="empty">
+                <h2>Sua próxima sessão começa aqui</h2>
+                <p>Adicione suas listas para organizar sua biblioteca.</p>
                 <button
-                  disabled={page === 0}
-                  onClick={() => setPage((p) => p - 1)}
+                  onClick={() => navigate("Configurações", "Listas IPTV")}
                 >
-                  ← Anterior
-                </button>
-                <span>
-                  Página {page + 1} de {Math.ceil(filtered.length / 40)}
-                </span>
-                <button
-                  disabled={(page + 1) * 40 >= filtered.length}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Próxima →
+                  Gerenciar fontes
                 </button>
               </div>
             )}
           </>
         )}
+        {section === "TV ao Vivo" && (
+          <LiveTV
+            items={live}
+            epg={useStore.getState().epg}
+            playingId={
+              playing?.item.kind === "live" ? playing.item.id : undefined
+            }
+            onPreview={(m) => play(m, undefined, true)}
+            onFullscreen={() => setPresentation("fullscreen")}
+            onRows={(rows) => {
+              liveRows.current = rows;
+            }}
+            onFavorite={(m) => patch(m, { favorite: !m.favorite })}
+          />
+        )}
+        {section === "Filmes" && (
+          <Catalog
+            key="movies"
+            title="Filmes"
+            items={movies}
+            onSelect={select}
+          />
+        )}
+        {section === "Séries" && (
+          <Catalog
+            key="series"
+            title="Séries"
+            items={series}
+            onSelect={select}
+          />
+        )}
+        {section === "Favoritos" && (
+          <Catalog
+            key="favorites"
+            title="Favoritos"
+            items={favorites}
+            onSelect={select}
+            searchable
+          />
+        )}
+        {section === "Pesquisar" && (
+          <Catalog
+            key="search"
+            title="Pesquisar"
+            items={visible}
+            onSelect={select}
+            searchable
+          />
+        )}
+        {section === "Configurações" && (
+          <SettingsScreen key={settingsTab} initialTab={settingsTab} />
+        )}
         <footer role="status">
           {busy ? "◌ " : ""}
-          {message ||
-            "Reprodutor pessoal · Nenhum conteúdo fornecido pelo aplicativo"}
+          {notice ||
+            message ||
+            "Reprodutor pessoal · Seu conteúdo, sua experiência"}
         </footer>
       </main>
       {detail && !playing && (
-        <div className="modal-backdrop">
-          <article className="modal" role="dialog" aria-label={detail.title}>
-            <button className="close" onClick={() => setDetail(null)}>
-              ← Voltar
-            </button>
-            <span className="eyebrow">{detail.category}</span>
-            <h1>{detail.title}</h1>
-            <p>{detail.description || "Sinopse não fornecida pela fonte."}</p>
-            {detail.kind === "movie" &&
-              sources.find((s) => s.id === detail.sourceId)?.type ===
-                "xtream" && (
-                <button
-                  onClick={async () => {
-                    try {
-                      const source = sources.find(
-                        (s) => s.id === detail.sourceId,
-                      )!;
-                      const changes = await movieInfo(source, detail);
-                      await patch(detail, changes);
-                      setDetail({ ...detail, ...changes });
-                    } catch {
-                      setNotice(
-                        "Esta fonte não disponibilizou detalhes do filme.",
-                      );
-                    }
-                  }}
-                >
-                  Atualizar detalhes do filme
-                </button>
-              )}
-            <p>
-              {detail.year}{" "}
-              {detail.season
-                ? `Temporada ${detail.season} · Episódio ${detail.episode}`
-                : ""}
-            </p>
-            {detail.kind === "live" && (
-              <div>
-                <h3>{guide.current?.title || "Programação indisponível"}</h3>
-                {guide.current && (
-                  <>
-                    <p>
-                      {new Date(guide.current.start).toLocaleTimeString(
-                        "pt-BR",
-                      )}{" "}
-                      —{" "}
-                      {new Date(guide.current.end).toLocaleTimeString("pt-BR")}
-                    </p>
-                    <progress
-                      max={guide.current.end - guide.current.start}
-                      value={Date.now() - guide.current.start}
-                    />
-                  </>
-                )}
-                <p>
-                  A seguir: {guide.next?.title || "Programação indisponível"}
-                </p>
-                <label>
-                  Associar EPG
-                  <select
-                    value={detail.tvgId || ""}
-                    onChange={(e) => {
-                      void patch(detail, { tvgId: e.target.value });
-                      setDetail({ ...detail, tvgId: e.target.value });
-                    }}
-                  >
-                    <option value="">Sem associação</option>
-                    {[
-                      ...new Set(
-                        epg
-                          .filter((p) => p.sourceId === detail.sourceId)
-                          .map((p) => p.channel),
-                      ),
-                    ].map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            )}
-            <div className="actions">
-              {(detail.url || detail.kind !== "series") && (
-                <button className="primary" onClick={() => start(detail)}>
-                  {detail.position && !detail.watched
-                    ? "Continuar"
-                    : "▶ Assistir"}
-                </button>
-              )}
-              <button
-                onClick={() => {
-                  void patch(detail, { favorite: !detail.favorite });
-                  setDetail({ ...detail, favorite: !detail.favorite });
-                }}
-              >
-                {detail.favorite ? "★ Remover favorito" : "☆ Favoritar"}
-              </button>
-              {detail.lastWatched && (
-                <button
-                  onClick={() => {
-                    void patch(detail, {
-                      position: 0,
-                      lastWatched: undefined,
-                      watched: false,
-                    });
-                    setDetail({
-                      ...detail,
-                      position: 0,
-                      lastWatched: undefined,
-                    });
-                  }}
-                >
-                  Remover histórico
-                </button>
-              )}
-              <button
-                onClick={() => {
-                  void patch(detail, { watched: !detail.watched });
-                  setDetail({ ...detail, watched: !detail.watched });
-                }}
-              >
-                {detail.watched ? "Marcar não assistido" : "Marcar assistido"}
-              </button>
-            </div>
-            <label>
-              Classificação
-              <select
-                value={detail.kind}
-                onChange={(e) => {
-                  const kind = e.target.value as Media["kind"];
-                  void patch(detail, { kind });
-                  setDetail({ ...detail, kind });
-                }}
-              >
-                <option value="live">TV ao vivo</option>
-                <option value="movie">Filme</option>
-                <option value="series">Série</option>
-              </select>
-            </label>
-            {detail.kind === "series" && !detail.episode && (
-              <>
-                <h2>Temporadas e episódios</h2>
-                <button
-                  onClick={async () => {
-                    try {
-                      const source = sources.find(
-                        (s) => s.id === detail.sourceId,
-                      );
-                      if (source?.type === "xtream") {
-                        const rows = await episodes(source, detail);
-                        const old = new Map(items.map((m) => [m.id, m]));
-                        await db.media.bulkPut(
-                          rows.map((m) => ({
-                            ...m,
-                            favorite: old.get(m.id)?.favorite,
-                            position: old.get(m.id)?.position,
-                            watched: old.get(m.id)?.watched,
-                            lastWatched: old.get(m.id)?.lastWatched,
-                          })),
-                        );
-                        await load();
-                        setSeason(rows[0]?.season || 1);
-                      } else
-                        setNotice(
-                          "A fonte não fornece temporadas estruturadas.",
-                        );
-                    } catch {
-                      setNotice("Não foi possível carregar episódios.");
-                    }
-                  }}
-                >
-                  Atualizar episódios
-                </button>
-                <select
-                  aria-label="Temporada"
-                  value={season}
-                  onChange={(e) => setSeason(+e.target.value)}
-                >
-                  {[...new Set(related.map((m) => m.season))].map((s) => (
-                    <option key={s} value={s}>
-                      Temporada {s}
-                    </option>
-                  ))}
-                </select>
-                {related
-                  .filter((m) => m.season === season)
-                  .map((m) => (
-                    <div className="episode" key={m.id}>
-                      <button onClick={() => start(m)}>
-                        {m.watched ? "✓ " : ""}E{m.episode} · {m.title}
-                        {m.position ? " · Continuar" : ""}
-                      </button>
-                      <button onClick={() => patch(m, { watched: !m.watched })}>
-                        {m.watched ? "Não assistido" : "Marcar assistido"}
-                      </button>
-                    </div>
-                  ))}
-              </>
-            )}
-            <p role="status">{notice}</p>
-          </article>
-        </div>
+        <Details
+          item={detail}
+          onClose={() => {
+            setDetail(null);
+            requestAnimationFrame(() => previous.current?.focus());
+          }}
+          onPlay={(m, start) => play(m, start)}
+        />
       )}
       {playing && (
         <Player
-          item={playing}
-          onClose={() => setPlaying(null)}
+          item={playing.item}
+          startAt={playing.startAt}
+          presentation={presentation}
+          onFullscreen={() => setPresentation("fullscreen")}
+          onClose={() => {
+            if (playing.item.kind === "live" && presentation === "fullscreen") {
+              setPresentation("preview");
+              requestAnimationFrame(() =>
+                document
+                  .querySelector<HTMLElement>(".live-channel.is-playing")
+                  ?.focus(),
+              );
+            } else stop();
+          }}
           onChannel={channel}
           onNext={nextEpisode}
         />
-      )}{" "}
-      {playing?.kind === "live" && previousChannel.current && (
-        <button
-          className="previous-channel"
-          onClick={() => {
-            const last = previousChannel.current;
-            previousChannel.current = playing;
-            setPlaying(last);
-          }}
-        >
-          Canal anterior
-        </button>
       )}
+      {playing?.item.kind === "live" &&
+        presentation === "fullscreen" &&
+        previousChannel.current && (
+          <button
+            className="previous-channel"
+            onClick={() => {
+              const m = previousChannel.current!;
+              previousChannel.current = playing.item;
+              play(m);
+            }}
+          >
+            Canal anterior
+          </button>
+        )}
       {exit && (
         <div className="modal-backdrop">
-          <div className="modal" role="dialog">
+          <div className="modal" role="dialog" aria-label="Sair">
             <h2>Sair do TOP PLAYER?</h2>
             <div className="actions">
               <button onClick={() => setExit(false)}>Continuar aqui</button>

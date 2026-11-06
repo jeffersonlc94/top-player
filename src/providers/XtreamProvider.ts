@@ -80,6 +80,17 @@ export async function episodes(s: Source, m: Media) {
         episode: Number(r.episode_num),
         category: m.category,
         image: r.info?.movie_image,
+        duration:
+          Number(r.info?.duration_secs) > 0
+            ? Number(r.info.duration_secs) * 1000
+            : undefined,
+        genre: typeof r.info?.genre === "string" ? r.info.genre : undefined,
+        director:
+          typeof r.info?.director === "string" ? r.info.director : undefined,
+        year:
+          typeof r.info?.releasedate === "string"
+            ? r.info.releasedate.slice(0, 4)
+            : undefined,
         description: typeof r.info?.plot === "string" ? r.info.plot : undefined,
         url: direct ? validUrl(direct, s.allowHttp).href : undefined,
         added: Date.now(),

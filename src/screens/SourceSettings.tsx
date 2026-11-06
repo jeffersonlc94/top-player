@@ -1,0 +1,246 @@
+import { parseXMLTV } from "../epg/xmltv";
+import { useState } from "react";
+import { useStore } from "../app/store";
+import { db } from "../database/db";
+import type { Source } from "../models";
+import { importSource } from "../providers";
+const fresh = (): Source => ({
+  id: crypto.randomUUID(),
+  name: "",
+  type: "m3u",
+  url: "",
+  enabled: true,
+  kind: "live",
+  allowHttp: false,
+  interval: 24,
+});
+export function SourceSettings() {
+  const { sources, settings, configure, refresh, load, busy, updateEpg } =
+    useStore();
+  const [form, setForm] = useState<Source | null>(null),
+    [message, setMessage] = useState(""),
+    [size, setSize] = useState("");
+  const field = (key: keyof Source, value: unknown) =>
+    setForm((f) => (f ? { ...f, [key]: value } : f));
+  const run = async (task: () => Promise<unknown>) => {
+    try {
+      await task();
+      await load();
+    } catch {
+      setMessage(
+        "Não foi possível concluir. Confira os dados e a conectividade.",
+      );
+    }
+  };
+  return (
+    <>
+      <header>
+        <span className="eyebrow">SEU APLICATIVO, SUAS FONTES</span>
+        <h1>Listas IPTV</h1>
+      </header>
+      <section>
+        <h2>Fontes de conteúdo</h2>
+        <p>Adicione somente fontes às quais você tenha direito de acesso.</p>
+        <button onClick={() => setForm(fresh())}>+ Adicionar fonte</button>
+        {sources.map((s) => (
+          <div className="source" key={s.id}>
+            <div>
+              <strong>{s.name}</strong>
+              <p>
+                {s.type.toUpperCase()} · {s.enabled ? "Ativa" : "Desativada"} ·{" "}
+                {s.updated
+                  ? new Date(s.updated).toLocaleString("pt-BR")
+                  : "Ainda não importada"}
+              </p>
+            </div>
+            <button onClick={() => setForm(s)}>Editar</button>
+            <button disabled={busy} onClick={() => refresh(s)}>
+              Atualizar
+            </button>
+            <button
+              onClick={() =>
+                run(async () => {
+                  await db.sources.update(s.id, { enabled: !s.enabled });
+                })
+              }
+            >
+              {s.enabled ? "Desativar" : "Ativar"}
+            </button>
+            <button
+              onClick={() => {
+                if (confirm("Excluir fonte e catálogo?"))
+                  void run(async () => {
+                    await db.sources.delete(s.id);
+                    await db.catalog.where("sourceId").equals(s.id).delete();
+                    await db.media.where("sourceId").equals(s.id).delete();
+                    await db.epg.where("sourceId").equals(s.id).delete();
+                  });
+              }}
+            >
+              Excluir
+            </button>
+          </div>
+        ))}
+      </section>
+      {form && (
+        <section className="editor">
+          <h2>
+            {sources.some((s) => s.id === form.id)
+              ? "Editar fonte"
+              : "Nova fonte"}
+          </h2>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(async () => {
+                await db.sources.put(form);
+                setForm(null);
+                await refresh(form);
+              });
+            }}
+          >
+            <label>
+              Nome
+              <input
+                required
+                value={form.name}
+                onChange={(e) => field("name", e.target.value)}
+              />
+            </label>
+            <label>
+              Tipo
+              <select
+                value={form.type}
+                onChange={(e) => field("type", e.target.value)}
+              >
+                <option value="m3u">Playlist M3U</option>
+                <option value="xtream">Servidor IPTV / Xtream</option>
+                <option value="direct">Link direto / HLS</option>
+              </select>
+            </label>
+            <label>
+              URL
+              <input
+                required
+                type="url"
+                value={form.url}
+                onChange={(e) => field("url", e.target.value)}
+              />
+            </label>
+            {form.type === "direct" && (
+              <>
+                <label>
+                  Imagem opcional
+                  <input
+                    type="url"
+                    value={form.image || ""}
+                    onChange={(e) => field("image", e.target.value)}
+                  />
+                </label>
+                <label>
+                  Categoria
+                  <input
+                    value={form.category || ""}
+                    onChange={(e) => field("category", e.target.value)}
+                  />
+                </label>
+                <label>
+                  Descrição
+                  <input
+                    value={form.description || ""}
+                    onChange={(e) => field("description", e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            {form.type !== "direct" && (
+              <>
+                <label>
+                  Usuário
+                  <input
+                    autoComplete="off"
+                    value={form.username || ""}
+                    onChange={(e) => field("username", e.target.value)}
+                  />
+                </label>
+                <label>
+                  Senha
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={form.password || ""}
+                    onChange={(e) => field("password", e.target.value)}
+                  />
+                </label>
+                <label>
+                  URL XMLTV / EPG
+                  <input
+                    type="url"
+                    value={form.epg || ""}
+                    onChange={(e) => field("epg", e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            <label>
+              Classificação padrão
+              <select
+                value={form.kind}
+                onChange={(e) => field("kind", e.target.value)}
+              >
+                <option value="live">TV ao vivo</option>
+                <option value="movie">Filmes</option>
+                <option value="series">Séries</option>
+              </select>
+            </label>
+            <label>
+              Atualização (horas; 0 = manual)
+              <input
+                type="number"
+                min="0"
+                max="168"
+                value={form.interval}
+                onChange={(e) => field("interval", +e.target.value)}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={form.allowHttp}
+                onChange={(e) => field("allowHttp", e.target.checked)}
+              />{" "}
+              Permitir HTTP: credenciais e conteúdo podem trafegar sem
+              criptografia
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={form.gateway || false}
+                onChange={(e) => field("gateway", e.target.checked)}
+              />{" "}
+              Exigir gateway para reprodução desta fonte
+            </label>
+            <div className="actions">
+              <button
+                type="button"
+                onClick={() =>
+                  run(async () => {
+                    const items = await importSource(form);
+                    setMessage(`Conexão válida: ${items.length} itens`);
+                  })
+                }
+              >
+                Testar conexão
+              </button>
+              <button>Salvar e importar</button>
+              <button type="button" onClick={() => setForm(null)}>
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+      <p role="status">{message}</p>
+    </>
+  );
+}

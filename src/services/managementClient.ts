@@ -1,0 +1,163 @@
+import { useStore } from "../app/store";
+import { db } from "../database/db";
+import { deviceIdentity } from "./device";
+import {
+  sourceConfiguration,
+  settingsConfiguration,
+} from "../security/configuration";
+export function startManagement() {
+  let stopped = false,
+    timer: ReturnType<typeof setTimeout>,
+    base = "",
+    registered = false,
+    running = false,
+    lastSnapshot = "";
+  const snapshot = (state: ReturnType<typeof useStore.getState>) =>
+    JSON.stringify({
+      sources: state.sources.map(({ updated, ...s }) => s),
+      settings: settingsConfiguration(state.settings),
+    });
+  const cycle = async () => {
+    if (stopped || running) return;
+    running = true;
+    try {
+      const state = useStore.getState();
+      if (!state.settings.managerUrl || state.busy) return;
+      const url = new URL(state.settings.managerUrl);
+      if (
+        !["http:", "https:"].includes(url.protocol) ||
+        url.username ||
+        url.password
+      )
+        throw Error();
+      if (base !== url.origin) {
+        base = url.origin;
+        registered = false;
+      }
+      const identity = deviceIdentity();
+      const request = async (route: string, method = "GET", data?: unknown) => {
+        const response = await fetch(base + route, {
+          method,
+          headers: {
+            Authorization: "Bearer " + identity.key,
+            "Content-Type": "application/json",
+          },
+          body: data === undefined ? undefined : JSON.stringify(data),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw Error();
+        return response.json();
+      };
+      if (!registered) {
+        await request("/api/register", "POST", {
+          id: identity.id,
+          key: identity.key,
+          configuration: {
+            sources: state.sources,
+            settings: settingsConfiguration(state.settings),
+          },
+          info: { mac: identity.mac },
+        });
+        registered = true;
+      }
+      const route = "/api/devices/" + identity.id;
+      const change = await request(
+        route + "/changes?since=" + state.settings.managerRevision,
+      );
+      if (
+        !change.configuration &&
+        lastSnapshot &&
+        snapshot(state) !== lastSnapshot
+      ) {
+        await request(route + "/configuration", "PUT", {
+          version: state.settings.managerRevision,
+          configuration: {
+            sources: state.sources,
+            settings: settingsConfiguration(state.settings),
+          },
+        });
+        lastSnapshot = snapshot(state);
+        return;
+      }
+      if (change.configuration) {
+        const incoming = change.configuration.sources.map(sourceConfiguration);
+        const preferences = settingsConfiguration(
+          change.configuration.settings,
+        );
+        const old = new Map(state.sources.map((s) => [s.id, s]));
+        const ids = new Set(incoming.map((s: any) => s.id));
+        await db.transaction(
+          "rw",
+          db.sources,
+          db.catalog,
+          db.media,
+          db.epg,
+          async () => {
+            for (const source of state.sources)
+              if (!ids.has(source.id)) {
+                await db.sources.delete(source.id);
+                await db.catalog.where("sourceId").equals(source.id).delete();
+                await db.media.where("sourceId").equals(source.id).delete();
+                await db.epg.where("sourceId").equals(source.id).delete();
+              }
+            await db.sources.bulkPut(
+              incoming.map((s: any) => ({
+                ...s,
+                updated: old.get(s.id)?.updated,
+              })),
+            );
+          },
+        );
+        await state.configure({
+          ...state.settings,
+          ...preferences,
+          managerRevision: change.version,
+        });
+        if (
+          JSON.stringify(incoming.map(({ updated, ...s }: any) => s)) !==
+          JSON.stringify(state.sources.map(({ updated, ...s }) => s))
+        )
+          await state.load();
+        for (const source of incoming) {
+          const previous = old.get(source.id);
+          const changed =
+            !previous ||
+            ["url", "username", "password", "type", "kind", "allowHttp"].some(
+              (k) => (previous as any)[k] !== source[k],
+            );
+          if (source.enabled && changed)
+            await useStore.getState().refresh(source);
+          else if (source.enabled && source.epg && previous?.epg !== source.epg)
+            await useStore.getState().updateEpg(source);
+        }
+      }
+      if (
+        JSON.stringify(useStore.getState().vpnProfile) !==
+        JSON.stringify(change.vpn || null)
+      )
+        useStore.setState({ vpnProfile: change.vpn || null });
+      const current = useStore.getState();
+      lastSnapshot = snapshot(current);
+      await request(route + "/status", "POST", {
+        items: current.items.length,
+        programmes: current.epg.length,
+        busy: current.busy,
+        version: "1.1.0",
+      });
+      if (current.managerStatus !== "Conectado ao painel")
+        useStore.setState({ managerStatus: "Conectado ao painel" });
+    } catch {
+      registered = false;
+      if (useStore.getState().managerStatus !== "Painel indisponível")
+        useStore.setState({ managerStatus: "Painel indisponível" });
+    } finally {
+      running = false;
+      if (!stopped) timer = setTimeout(cycle, 5000);
+    }
+  };
+  void cycle();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}

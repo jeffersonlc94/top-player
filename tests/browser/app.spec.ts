@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 test("controle, fonte direta, favorito e persistência", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Seu conteúdo." }),
+    page.getByRole("button", { name: "⌂ Início", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: "docs/screenshots/inicio.png",
@@ -43,7 +43,7 @@ test("controle, fonte direta, favorito e persistência", async ({ page }) => {
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(
-    page.getByRole("heading", { name: "Seu conteúdo." }),
+    page.getByRole("button", { name: "⌂ Início", exact: true }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(
@@ -88,7 +88,10 @@ test("importa M3U e XMLTV, mostra guia e agrupa episódios", async ({
     }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "⚙ Configurações" }).click();
+  await page
+    .getByRole("button", { name: "⚙ Configurações", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Listas IPTV", exact: true }).click();
   await page
     .getByRole("button", { name: "+ Adicionar fonte", exact: true })
     .click();
@@ -118,6 +121,149 @@ test("importa M3U e XMLTV, mostra guia e agrupa episódios", async ({
     page.getByRole("heading", { name: "Temporadas e episódios" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /E2 · Série sintética S01E02/ }),
+    page.getByText("E2 · Série sintética S01E02", { exact: true }),
   ).toBeVisible();
+});
+
+test("cores e estilo de legenda persistem sem seletor nativo na TV", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "⚙ Configurações", exact: true })
+    .click();
+  await expect(page.locator("input[type=color]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Legendas", exact: true }).click();
+  await page.getByLabel("Fonte", { exact: true }).selectOption("Georgia");
+  await page.getByLabel("Posição", { exact: true }).selectOption("top");
+  await page.reload();
+  await page
+    .getByRole("button", { name: "⚙ Configurações", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Legendas", exact: true }).click();
+  await expect(page.getByLabel("Fonte", { exact: true })).toHaveValue(
+    "Georgia",
+  );
+  await expect(page.getByLabel("Posição", { exact: true })).toHaveValue("top");
+  await page.screenshot({
+    path: "docs/screenshots/legendas.png",
+    fullPage: true,
+  });
+});
+
+test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.playerProbe = { opens: 0, seeks: [], state: "NONE", rects: [] };
+    w.webapis = {
+      avplay: {
+        open() {
+          w.playerProbe.opens++;
+          w.playerProbe.state = "IDLE";
+        },
+        getState() {
+          return w.playerProbe.state;
+        },
+        setDisplayRect(...args: any[]) {
+          w.playerProbe.rects.push(args);
+        },
+        setDisplayMethod() {},
+        setListener() {},
+        setBufferingParam() {},
+        prepareAsync(ok: () => void) {
+          w.playerProbe.state = "READY";
+          ok();
+        },
+        play() {
+          w.playerProbe.state = "PLAYING";
+        },
+        pause() {
+          w.playerProbe.state = "PAUSED";
+        },
+        stop() {
+          w.playerProbe.state = "READY";
+        },
+        close() {
+          w.playerProbe.state = "NONE";
+        },
+        seekTo(ms: number) {
+          w.playerProbe.seeks.push(ms);
+        },
+        getCurrentTime() {
+          return 120000;
+        },
+        getDuration() {
+          return 600000;
+        },
+        getTotalTrackInfo() {
+          return [];
+        },
+        setSilentSubtitle() {},
+      },
+    };
+  });
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "test",
+      name: "Teste",
+      type: "direct",
+      kind: "live",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+      url: "https://media.example/live.ts",
+    });
+    await db.media.bulkPut([
+      {
+        id: "live",
+        sourceId: "test",
+        externalId: "live",
+        title: "Canal de teste",
+        kind: "live",
+        category: "Notícias",
+        url: "https://media.example/live.ts",
+        added: 0,
+      },
+      {
+        id: "movie",
+        sourceId: "test",
+        externalId: "movie",
+        title: "Filme de teste",
+        kind: "movie",
+        category: "Drama",
+        url: "https://media.example/movie.mp4",
+        position: 45000,
+        added: 0,
+      },
+    ]);
+    await useStore.getState().load();
+  });
+  await page.getByRole("button", { name: "◉ TV ao Vivo", exact: true }).click();
+  await page.getByRole("button", { name: /1 ◉ Canal de teste/ }).click();
+  await expect(page.locator(".player-preview")).toBeVisible();
+  await page.getByRole("button", { name: "⛶ Tela cheia", exact: true }).click();
+  await expect(page.locator(".player-fullscreen")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".player-preview")).toBeVisible();
+  expect(await page.evaluate(() => (window as any).playerProbe.opens)).toBe(1);
+  await page.getByRole("button", { name: "■ Parar prévia" }).click();
+  await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
+  await page.getByRole("button", { name: /Filme de teste Drama/ }).click();
+  await page.getByRole("button", { name: "Continuar de onde parou" }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).playerProbe.seeks))
+    .toEqual([45000]);
+  await page.getByRole("button", { name: "← Fechar", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Assistir do início", exact: true })
+    .click();
+  expect(await page.evaluate(() => (window as any).playerProbe.seeks)).toEqual([
+    45000,
+  ]);
 });

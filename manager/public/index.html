@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>TOP PLAYER · Painel</title
+  ><link rel="stylesheet" href="/panel.css" />
+  <body>
+    <header><b>▶ TOP PLAYER</b><span>Painel na sua rede</span></header>
+    <main>
+      <form id="login">
+        <h1>Conectar sua TV</h1>
+        <p>
+          Encontre o identificador e a Device Key em Configurações → Dispositivo
+          no TOP PLAYER.
+        </p>
+        <label
+          >Identificador<input
+            name="device"
+            required
+            autocomplete="off" /></label
+        ><label
+          >Device Key<input
+            name="key"
+            type="password"
+            required
+            autocomplete="off" /></label
+        ><button>Conectar</button>
+      </form>
+      <p id="notice" role="status"></p>
+      <section id="workspace" hidden>
+        <nav>
+          <button data-tab="sources">Listas IPTV</button
+          ><button data-tab="preferences">Preferências</button
+          ><button data-tab="vpn">WireGuard</button
+          ><button data-tab="status">Dispositivo</button
+          ><button id="reload">Recarregar</button
+          ><button id="logout">Sair</button>
+        </nav>
+        <section id="sources">
+          <h1>Suas listas</h1>
+          <div id="source-list"></div>
+          <button id="new-source">Adicionar fonte</button>
+          <form id="source-form" hidden>
+            <h2>Editar fonte</h2>
+            <input name="id" type="hidden" /><label
+              >Nome<input name="name" required maxlength="120" /></label
+            ><label
+              >Tipo<select name="type">
+                <option value="m3u">Playlist M3U</option>
+                <option value="xtream">Xtream Codes</option>
+                <option value="direct">Link direto</option>
+              </select></label
+            ><label>URL<input name="url" type="url" required /></label
+            ><label
+              >Usuário (Xtream)<input
+                name="username"
+                autocomplete="off" /></label
+            ><label
+              >Senha (Xtream)<input
+                name="password"
+                type="password"
+                autocomplete="off" /></label
+            ><label>EPG / XMLTV<input name="epg" type="url" /></label
+            ><label
+              >Classificação padrão<select name="kind">
+                <option value="live">TV ao vivo</option>
+                <option value="movie">Filmes</option>
+                <option value="series">Séries</option>
+              </select></label
+            ><label
+              >Atualização automática (horas, 0 desliga)<input
+                name="interval"
+                type="number"
+                min="0"
+                max="168"
+                value="0" /></label
+            ><label
+              ><input name="enabled" type="checkbox" checked /> Fonte
+              ativa</label
+            ><label
+              ><input name="allowHttp" type="checkbox" /> Permitir HTTP sem
+              criptografia nesta fonte</label
+            ><label
+              ><input name="gateway" type="checkbox" /> Exigir gateway
+              configurado</label
+            ><button>Salvar na TV</button
+            ><button type="button" id="cancel-source">Cancelar</button>
+          </form>
+          <h2>Importar arquivo M3U</h2>
+          <p>
+            O computador precisa ficar ligado para a TV atualizar uma lista
+            hospedada aqui. O catálogo já salvo continua disponível.
+          </p>
+          <input id="playlist" type="file" accept=".m3u,.m3u8" /><button
+            id="upload"
+          >
+            Enviar arquivo
+          </button>
+        </section>
+        <section id="preferences" hidden>
+          <h1>Preferências</h1>
+          <form id="preferences-form">
+            <label>Cor principal<input name="accent" type="color" /></label
+            ><label
+              >Tema<select name="theme">
+                <option value="black">Preto</option>
+                <option value="graphite">Grafite</option>
+              </select></label
+            ><label
+              >Formato preferido<select name="streamFormat">
+                <option value="auto">Automático</option>
+                <option value="ts">TS</option>
+                <option value="hls">HLS</option>
+                <option value="mp4">MP4</option>
+                <option value="dash">DASH</option>
+              </select></label
+            >
+            <p>Usado somente quando a fonte oferece esse formato.</p>
+            <label
+              >Player<select name="player">
+                <option value="auto">Automático</option>
+                <option value="html5">HTML5</option>
+              </select></label
+            ><label
+              >Buffer inicial (0 automático, 5–30 segundos)<input
+                name="initialBuffer"
+                type="number"
+                min="0"
+                max="30" /></label
+            ><label
+              >Buffer de retomada<input
+                name="resumeBuffer"
+                type="number"
+                min="0"
+                max="30" /></label
+            ><label
+              ><input name="retry" type="checkbox" /> Reconexão
+              automática</label
+            ><label
+              ><input name="autoNext" type="checkbox" /> Próximo episódio
+              automático</label
+            >
+            <h2>Gateway externo</h2>
+            <label>URL HTTPS<input name="gatewayUrl" type="url" /></label
+            ><label
+              >Token<input
+                name="gatewayToken"
+                type="password"
+                autocomplete="off" /></label
+            ><label
+              ><input name="gatewayEnabled" type="checkbox" /> Gateway ativo
+              para fontes selecionadas</label
+            ><button>Salvar preferências</button>
+          </form>
+        </section>
+        <section id="vpn" hidden>
+          <h1>WireGuard no gateway</h1>
+          <p>
+            A TV não executa um túnel VPN. A ativação depende de um gateway
+            externo com WireGuard e controle autorizado.
+          </p>
+          <pre id="vpn-summary">Nenhum perfil</pre>
+          <input id="wg-file" type="file" accept=".conf" /><button
+            id="wg-upload"
+          >
+            Importar .conf</button
+          ><button id="wg-connect">Ativar no gateway</button
+          ><button id="wg-disconnect">Desativar no gateway</button
+          ><button id="wg-delete">Remover perfil</button>
+        </section>
+        <section id="status" hidden>
+          <h1>Seu dispositivo</h1>
+          <dl id="device-status"></dl>
+          <p>
+            O painel usa sua Device Key. Feche a sessão em computadores
+            compartilhados. HTTP na rede local não criptografa o tráfego; o
+            serviço também permite HTTPS.
+          </p>
+        </section>
+      </section>
+    </main>
+    <script src="/panel.js"></script>
+  </body>
+</html>

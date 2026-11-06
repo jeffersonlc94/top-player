@@ -9,6 +9,7 @@ export interface PlayerAdapter {
   tracks(): any[];
   selectTrack(type: string, index: number): void;
   subtitle(show: boolean): void;
+  setRect?(rect: { x: number; y: number; width: number; height: number }): void;
   dispose(): void;
 }
 export interface PlayerOptions {
@@ -17,7 +18,8 @@ export interface PlayerOptions {
   live: boolean;
   onStatus: (status: string) => void;
   onEnd: () => void;
-  onError: () => void;
+  onError: (reason?: string) => void;
+  onSubtitle?: (text: string, duration: number) => void;
 }
 export const retryDelay = (attempt: number) =>
   Math.min(1000 * 2 ** attempt, 8000);

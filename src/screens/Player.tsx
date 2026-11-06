@@ -5,35 +5,99 @@ import { SamsungAvPlayAdapter, avplay } from "../player/SamsungAvPlayAdapter";
 import { Html5VideoAdapter } from "../player/Html5VideoAdapter";
 import type { PlayerAdapter } from "../player/PlayerAdapter";
 import { retryDelay } from "../player/PlayerAdapter";
+import { formatLabels, identifyFormat, playbackUrl } from "../player/formats";
+import { Subtitle } from "../components/Subtitle";
 export function Player({
   item,
   onClose,
   onChannel,
   onNext,
+  presentation = "fullscreen",
+  onFullscreen,
+  startAt,
 }: {
   item: Media;
   onClose: () => void;
   onChannel: (delta: number) => void;
   onNext: () => void;
+  presentation?: "preview" | "fullscreen";
+  onFullscreen?: () => void;
+  startAt?: number;
 }) {
   const video = useRef<HTMLVideoElement>(null),
+    host = useRef<HTMLDivElement>(null),
     adapter = useRef<PlayerAdapter | null>(null);
   const [status, setStatus] = useState("Conectando…"),
     [tracks, setTracks] = useState<any[]>([]),
     [position, setPosition] = useState(0),
-    [duration, setDuration] = useState(0);
-  const statusRef = useRef(status);
-  statusRef.current = status;
+    [duration, setDuration] = useState(0),
+    [caption, setCaption] = useState(""),
+    [rect, setRect] = useState({ left: 0, top: 0, width: 0, height: 0 }),
+    [controls, setControls] = useState(true);
   const settings = useStore((s) => s.settings),
-    patch = useStore((s) => s.patch);
+    patch = useStore((s) => s.patch),
+    statusRef = useRef(status),
+    callbacks = useRef({ onClose, onChannel, onNext }),
+    captionRef = useRef(settings.subtitles);
+  statusRef.current = status;
+  callbacks.current = { onClose, onChannel, onNext };
+  captionRef.current = settings.subtitles;
+  const preview = presentation === "preview";
+  const updateRect = () => {
+    const el = host.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    adapter.current?.setRect?.({
+      x: Math.round((r.left / window.innerWidth) * 1920),
+      y: Math.round((r.top / window.innerHeight) * 1080),
+      width: Math.round((r.width / window.innerWidth) * 1920),
+      height: Math.round((r.height / window.innerHeight) * 1080),
+    });
+  };
+  useEffect(() => {
+    const native = !!avplay() && settings.player === "auto";
+    document.documentElement.classList.toggle("native-playback", native);
+    document.body.classList.toggle("native-playback", native);
+    document.body.classList.toggle("native-preview", native && preview);
+    document.body.classList.toggle("native-fullscreen", native && !preview);
+    const measure = () => {
+      if (preview) {
+        const slot = document.getElementById("live-preview-slot");
+        if (slot) {
+          const r = slot.getBoundingClientRect();
+          setRect({
+            left: r.left,
+            top: r.top,
+            width: r.width,
+            height: r.height,
+          });
+        }
+      }
+      requestAnimationFrame(updateRect);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    const slot = document.getElementById("live-preview-slot");
+    if (slot) observer.observe(slot);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [preview, settings.player, item.id, startAt]);
+  useEffect(() => {
+    updateRect();
+  }, [rect]);
   useEffect(() => {
     let cancelled = false,
       timer: ReturnType<typeof setTimeout>,
+      cueTimer: ReturnType<typeof setTimeout>,
       attempt = 0,
       failed = false,
-      resume = item.watched ? 0 : item.position || 0;
-    const native = avplay() && settings.player === "auto";
-    document.body.classList.toggle("native-player", !!native);
+      resume = startAt ?? (item.watched ? 0 : item.position || 0);
+    const native = !!avplay() && settings.player === "auto";
     const save = () => {
       const p = adapter.current?.position() || 0,
         d = adapter.current?.duration() || 0;
@@ -47,7 +111,7 @@ export function Player({
         });
       }
     };
-    const fail = () => {
+    const fail = (reason?: string) => {
       if (cancelled || failed) return;
       failed = true;
       save();
@@ -61,22 +125,31 @@ export function Player({
         }, retryDelay(attempt));
       } else
         setStatus(
-          "Stream indisponível. Verifique conexão, autorização e formato.",
+          reason?.includes("FORMAT") || reason?.includes("NOT_SUPPORTED")
+            ? "Formato não suportado neste dispositivo"
+            : reason === "AUTH"
+              ? "Problema de autorização"
+              : reason === "TIMEOUT"
+                ? "Tempo de conexão excedido"
+                : "Stream indisponível. Verifique a conexão e a fonte.",
         );
     };
     const start = async () => {
       failed = false;
+      setCaption("");
+      setStatus("Conectando…");
       try {
-        let url = item.url;
-        if (!url) throw Error("Sem URL");
+        let url = playbackUrl(item, settings.streamFormat);
+        if (!url) throw Error("STREAM");
         const source = useStore
           .getState()
           .sources.find((s) => s.id === item.sourceId);
         if (source?.gateway) {
-          if (new URL(settings.gatewayUrl).protocol !== "https:")
-            throw Error("Gateway exige HTTPS");
-          if (!settings.gatewayEnabled)
-            throw Error("Gateway obrigatório desativado");
+          if (
+            !settings.gatewayEnabled ||
+            new URL(settings.gatewayUrl).protocol !== "https:"
+          )
+            throw Error("GATEWAY");
           const r = await fetch(new URL("/session", settings.gatewayUrl), {
             method: "POST",
             headers: {
@@ -86,45 +159,62 @@ export function Player({
             body: JSON.stringify({ url }),
             signal: AbortSignal.timeout(15000),
           });
-          if (!r.ok) throw Error("Gateway indisponível");
+          if (!r.ok)
+            throw Error(
+              r.status === 401 || r.status === 403 ? "AUTH" : "GATEWAY",
+            );
           url = (await r.json()).url;
         }
         if (cancelled) return;
-        const opts = {
+        const options = {
           initialBuffer: settings.initialBuffer,
           resumeBuffer: settings.resumeBuffer,
           live: item.kind === "live",
-          onStatus: (v: string) => {
-            if (!cancelled) {
-              setStatus(v);
-              if (v === "Reproduzindo") clearTimeout(timer);
-              else if (v.startsWith("Bufferizando")) {
-                clearTimeout(timer);
-                timer = setTimeout(fail, 30000);
-              }
+          onStatus: (value: string) => {
+            if (cancelled) return;
+            setStatus(value);
+            if (value === "Reproduzindo") clearTimeout(timer);
+            else if (value.startsWith("Bufferizando")) {
+              clearTimeout(timer);
+              timer = setTimeout(() => fail("TIMEOUT"), 30000);
             }
           },
           onError: fail,
+          onSubtitle: (text: string, ms: number) => {
+            if (cancelled) return;
+            clearTimeout(cueTimer);
+            setCaption(text);
+            if (text)
+              cueTimer = setTimeout(
+                () => setCaption(""),
+                Math.max(500, Math.min(ms, 30000)),
+              );
+          },
           onEnd: () => {
             void patch(item, {
               watched: true,
               position: 0,
               lastWatched: Date.now(),
             });
-            onNext();
+            if (useStore.getState().settings.autoNext)
+              callbacks.current.onNext();
+            else callbacks.current.onClose();
           },
         };
         adapter.current = native
-          ? new SamsungAvPlayAdapter(opts)
-          : new Html5VideoAdapter(video.current!, opts);
-        timer = setTimeout(fail, 30000);
+          ? new SamsungAvPlayAdapter(options)
+          : new Html5VideoAdapter(video.current!, options);
+        timer = setTimeout(() => fail("TIMEOUT"), 30000);
         await adapter.current.open(url!, resume);
         clearTimeout(timer);
         if (cancelled) return;
-        setStatus("Reproduzindo");
+        updateRect();
+        adapter.current.subtitle(captionRef.current.enabled);
         setTracks(adapter.current.tracks());
-      } catch {
-        fail();
+        setStatus("Reproduzindo");
+        if (item.kind === "live") void patch(item, { lastWatched: Date.now() });
+      } catch (error) {
+        fail(error instanceof Error ? error.message : "STREAM");
       }
     };
     void start();
@@ -137,16 +227,16 @@ export function Player({
       try {
         if ([10252, 415, 19].includes(e.keyCode) || e.key === " ") {
           e.preventDefault();
-          e.keyCode === 415
-            ? adapter.current?.play()
-            : e.keyCode === 19
-              ? adapter.current?.pause()
-              : statusRef.current === "Pausado"
-                ? (adapter.current?.play(), setStatus("Reproduzindo"))
-                : (adapter.current?.pause(), setStatus("Pausado"));
+          if (e.keyCode === 415 || statusRef.current === "Pausado") {
+            adapter.current?.play();
+            setStatus("Reproduzindo");
+          } else {
+            adapter.current?.pause();
+            setStatus("Pausado");
+          }
         }
-        if (e.keyCode === 427) onChannel(1);
-        if (e.keyCode === 428) onChannel(-1);
+        if (e.keyCode === 427) callbacks.current.onChannel(1);
+        if (e.keyCode === 428) callbacks.current.onChannel(-1);
         if (e.keyCode === 417)
           adapter.current?.seek((adapter.current?.position() || 0) + 30000);
         if (e.keyCode === 412)
@@ -167,72 +257,163 @@ export function Player({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      clearTimeout(cueTimer);
       clearInterval(interval);
       save();
       adapter.current?.dispose();
-      document.body.classList.remove("native-player");
+      document.documentElement.classList.remove("native-playback");
+      document.body.classList.remove(
+        "native-playback",
+        "native-preview",
+        "native-fullscreen",
+      );
       document.removeEventListener("keydown", keys);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [item.id]);
+  }, [item.id, startAt, settings.player]);
+  useEffect(() => {
+    adapter.current?.subtitle(settings.subtitles.enabled);
+    if (!settings.subtitles.enabled) setCaption("");
+  }, [settings.subtitles.enabled]);
+  useEffect(() => {
+    if (preview) {
+      setControls(true);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout>;
+    const show = () => {
+      setControls(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (statusRef.current === "Reproduzindo") {
+          setControls(false);
+          if (host.current?.contains(document.activeElement))
+            (document.activeElement as HTMLElement)?.blur();
+        }
+      }, 6000);
+    };
+    show();
+    document.addEventListener("keydown", show);
+    document.addEventListener("mousemove", show);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("keydown", show);
+      document.removeEventListener("mousemove", show);
+    };
+  }, [preview, item.id]);
+  const seek = (delta: number) =>
+    adapter.current?.seek((adapter.current?.position() || 0) + delta);
   return (
-    <div className="player" role="dialog" aria-label="Reprodutor">
+    <div
+      ref={host}
+      className={`player player-${presentation} ${controls ? "show-controls" : ""}`}
+      style={
+        preview
+          ? {
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+            }
+          : undefined
+      }
+      role={preview ? undefined : "dialog"}
+      aria-label="Reprodutor"
+    >
       <object type="application/avplayer" className="av-object" />
       <video ref={video} playsInline />
+      <Subtitle text={caption} style={settings.subtitles} preview={preview} />
       <div className="player-controls">
-        <span className="eyebrow">AGORA REPRODUZINDO</span>
+        <span className="eyebrow">
+          {item.kind === "live"
+            ? "AO VIVO"
+            : formatLabels[
+                identifyFormat(playbackUrl(item, settings.streamFormat))
+              ]}
+        </span>
         <h1>{item.title}</h1>
         <p role="status">{status}</p>
         {item.kind !== "live" && (
-          <progress max={duration || 1} value={position} />
+          <>
+            <progress max={duration || 1} value={position} />
+            <p>
+              {new Date(position).toISOString().slice(11, 19)} /{" "}
+              {new Date(duration).toISOString().slice(11, 19)}
+            </p>
+          </>
         )}
         <div className="actions">
-          <button autoFocus onClick={onClose}>
-            ← Fechar
+          <button autoFocus={!preview} onClick={onClose}>
+            {preview
+              ? "■ Parar prévia"
+              : item.kind === "live"
+                ? "← Voltar aos canais"
+                : "← Fechar"}
           </button>
-          <button
-            onClick={() => {
-              adapter.current?.play();
-              setStatus("Reproduzindo");
-            }}
-          >
-            Reproduzir
-          </button>
-          <button
-            onClick={() => {
-              adapter.current?.pause();
-              setStatus("Pausado");
-            }}
-          >
-            Pausar
-          </button>
-          {item.kind !== "live" && (
+          {preview ? (
+            <button className="primary" onClick={onFullscreen}>
+              ⛶ Tela cheia
+            </button>
+          ) : (
             <>
-              <button onClick={() => adapter.current?.seek(position - 10000)}>
-                −10 s
+              <button
+                onClick={() => {
+                  adapter.current?.play();
+                  setStatus("Reproduzindo");
+                }}
+              >
+                Reproduzir
               </button>
-              <button onClick={() => adapter.current?.seek(position + 30000)}>
-                +30 s
+              <button
+                onClick={() => {
+                  adapter.current?.pause();
+                  setStatus("Pausado");
+                }}
+              >
+                Pausar
               </button>
+              {item.kind !== "live" && (
+                <>
+                  <button onClick={() => seek(-10000)}>−10 s</button>
+                  <button onClick={() => seek(30000)}>+30 s</button>
+                </>
+              )}
+              <button
+                onClick={() => {
+                  const visible = !captionRef.current.enabled;
+                  void useStore
+                    .getState()
+                    .configure({
+                      ...settings,
+                      subtitles: { ...settings.subtitles, enabled: visible },
+                    });
+                }}
+              >
+                {settings.subtitles.enabled
+                  ? "Ocultar legendas"
+                  : "Mostrar legendas"}
+              </button>
+              {tracks.map((t, i) => (
+                <button
+                  key={i}
+                  onClick={() => {
+                    try {
+                      adapter.current?.selectTrack(t.type, t.index);
+                    } catch {
+                      setStatus("Faixa indisponível");
+                    }
+                  }}
+                >
+                  {t.type === "AUDIO"
+                    ? "Áudio"
+                    : t.type === "TEXT"
+                      ? "Legenda"
+                      : t.type}{" "}
+                  {t.index + 1}
+                </button>
+              ))}
             </>
           )}
-          <button onClick={() => adapter.current?.subtitle(false)}>
-            Ocultar legendas
-          </button>
-          {tracks.map((t, i) => (
-            <button
-              key={i}
-              onClick={() => {
-                try {
-                  adapter.current?.selectTrack(t.type, t.index);
-                } catch {
-                  setStatus("Faixa indisponível");
-                }
-              }}
-            >
-              {t.type} {t.index + 1}
-            </button>
-          ))}
         </div>
       </div>
     </div>

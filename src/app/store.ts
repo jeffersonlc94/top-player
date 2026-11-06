@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { db, replaceCatalog, trimCache, loadCatalog } from "../database/db";
 import {
   defaults,
+  subtitleDefaults,
   type Media,
   type Source,
   type Settings,
@@ -14,6 +15,12 @@ interface State {
   sources: Source[];
   epg: Programme[];
   settings: Settings;
+  managerStatus: string;
+  vpnProfile: {
+    name: string;
+    addresses: string[];
+    peers: { endpoint?: string }[];
+  } | null;
   busy: boolean;
   message: string;
   load: () => Promise<void>;
@@ -27,6 +34,8 @@ export const useStore = create<State>((set, get) => ({
   sources: [],
   epg: [],
   settings: defaults,
+  vpnProfile: null,
+  managerStatus: "Aguardando conexão",
   busy: false,
   message: "",
   load: async () => {
@@ -36,7 +45,19 @@ export const useStore = create<State>((set, get) => ({
       db.epg.toArray(),
       db.settings.get("main"),
     ]);
-    set({ items, sources, epg, settings: settings?.value || defaults });
+    const stored = settings?.value;
+    const merged = {
+      ...defaults,
+      ...stored,
+      subtitles: { ...subtitleDefaults, ...stored?.subtitles },
+    };
+    if (!stored?.visualVersion) {
+      merged.visualVersion = 2;
+      if (!stored?.accent || stored.accent === "#68ef9b")
+        merged.accent = defaults.accent;
+      await db.settings.put({ id: "main", value: merged });
+    }
+    set({ items, sources, epg, settings: merged });
   },
   refresh: async (s) => {
     if (get().busy) return;
