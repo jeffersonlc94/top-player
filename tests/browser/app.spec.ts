@@ -596,7 +596,7 @@ test("QR usa código temporário e exige botão de autorização na TV", async (
         approved = JSON.parse(request.postData() || "{}").approve === true;
       const pair = {
         token: "b".repeat(64),
-        code: "123456",
+        code: "1234",
         expires: Date.now() + 120000,
         status: request.method() === "POST" ? "waiting" : "claimed",
       };
@@ -634,11 +634,37 @@ test("QR usa código temporário e exige botão de autorização na TV", async (
   expect(approved).toBe(false);
   await page.getByRole("button", { name: "Autorizar celular" }).click();
   expect(approved).toBe(true);
+  await expect(page.locator(".device-code strong")).toHaveCount(0);
+  await page.evaluate(async () => {
+    const { useStore } = await import("/src/app/store.ts" as string);
+    useStore.setState({ managerStatus: "Conectado ao painel" });
+  });
+  await expect(page.locator(".connection-state.online")).toContainText(
+    "Conectado",
+  );
+  await expect(
+    page.getByRole("button", { name: "Conectar painel", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Desconectar painel", exact: true }),
+  ).toHaveCount(1);
   await expect(
     page.getByText(
       "Celular autorizado. A página de gerenciamento abrirá no celular.",
     ),
   ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Desconectar painel", exact: true })
+    .click();
+  await expect(page.locator(".connection-state.offline")).toContainText(
+    "Desconectado",
+  );
+  await expect(
+    page.getByRole("button", { name: "Conectar painel", exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: "Desconectar painel", exact: true }),
+  ).toHaveCount(0);
 });
 
 test("séries visíveis atualizam capas e episódios automaticamente sem consulta manual", async ({
@@ -728,4 +754,62 @@ test("séries visíveis atualizam capas e episódios automaticamente sem consult
   await expect(
     page.getByRole("button", { name: "▶ Assistir episódio", exact: true }),
   ).toBeVisible();
+  const before = await page.locator(".details-header").boundingBox();
+  await page
+    .locator(".details-body")
+    .evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const after = await page.locator(".details-header").boundingBox();
+  expect(after!.y).toBe(before!.y);
+  await expect(page.locator(".details-poster")).toBeVisible();
+});
+
+test("destaque mantém o filme selecionado enquanto a sinopse chega", async ({
+  page,
+}) => {
+  await page.route("https://home.example/player_api.php?*", async (route) => {
+    await new Promise((r) => setTimeout(r, 300));
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        info: {
+          plot: "Sinopse real do destaque",
+          movie_image: "https://home.example/capa.jpg",
+        },
+        movie_data: { name: "Destaque" },
+      }),
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "home",
+      name: "Fonte",
+      type: "m3u",
+      kind: "live",
+      url: "https://home.example/get.php",
+      username: "demo",
+      password: "synthetic",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+      updated: Date.now(),
+    });
+    await db.media.put({
+      id: "home-film",
+      sourceId: "home",
+      externalId: "1",
+      title: "Destaque",
+      kind: "movie",
+      category: "Filmes",
+      url: "https://home.example/movie/demo/synthetic/1.mp4",
+      added: 1,
+    });
+    await useStore.getState().load();
+  });
+  await expect(page.locator(".hero h1")).toHaveText("Destaque");
+  await expect(page.locator(".hero")).toContainText("Sinopse real do destaque");
+  await expect(page.locator(".hero h1")).toHaveText("Destaque");
 });

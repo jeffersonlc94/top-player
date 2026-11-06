@@ -26,7 +26,7 @@ export class PairingBroker {
     const pair = {
       device,
       token,
-      code: String(randomInt(100000, 1000000)),
+      code: String(randomInt(1000, 10000)),
       expires: this.now() + 120000,
       approved: false,
     };
@@ -54,6 +54,15 @@ export class PairingBroker {
     if (!p || p.claim) throw Error("Pareamento expirado ou já solicitado");
     p.claim = randomBytes(32).toString("hex");
     return { ...this.public(p), claim: p.claim };
+  }
+  claimCode(device: string, code: string) {
+    this.cleanup();
+    const pair = [...this.pairs.values()].find(
+      (p) => p.device === device && p.code === code,
+    );
+    if (!/^\d{4}$/.test(code) || !pair)
+      throw Error("Código inválido ou expirado");
+    return this.claim(pair.token);
   }
   status(token: string, claim: string) {
     this.cleanup();

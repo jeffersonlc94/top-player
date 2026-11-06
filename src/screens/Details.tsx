@@ -155,322 +155,334 @@ export function Details({
   return (
     <div className="modal-backdrop">
       <article
-        className="modal details-modal"
+        className={`modal details-modal ${latest.kind === "series" && !latest.episode ? "series-details" : ""}`}
         role="dialog"
         aria-label={latest.title}
       >
         {latest.banner && (
           <img className="details-backdrop" src={latest.banner} alt="" />
         )}
-        <button className="close" onClick={onClose}>
-          ← Voltar
-        </button>
-        <div className="details-top">
-          <div className="details-poster">
-            {latest.image ? <PosterImage url={latest.image} /> : <span>▶</span>}
-          </div>
-          <div>
-            <span className="eyebrow">
-              {latest.kind === "movie"
-                ? "FILME"
-                : latest.kind === "series"
-                  ? "SÉRIE"
-                  : "TV AO VIVO"}{" "}
-              · {latest.category}
-            </span>
-            <h1>{latest.title}</h1>
-            <p className="details-meta">
-              {[
-                latest.year,
-                latest.duration
-                  ? `${Math.round(latest.duration / 60000)} min`
-                  : null,
-                latest.ageRating,
-                latest.rating ? `${latest.rating.toFixed(1)} / 10` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-            {latest.genre && <p>{latest.genre}</p>}
-            <p>
-              {latest.description ||
-                (busy
-                  ? "Carregando detalhes da fonte…"
-                  : "Sinopse não fornecida pela fonte.")}
-            </p>
-            {latest.director && (
-              <p>
-                <b>Direção:</b> {latest.director}
-              </p>
-            )}
-            {!!latest.cast?.length && (
-              <p>
-                <b>Elenco:</b> {latest.cast.join(", ")}
-              </p>
-            )}
-            <div className="actions">
-              {latest.trailer &&
-                /^https?:\/\/.*\.(mp4|m3u8|ts|mpd)(?:[?#]|$)/i.test(
-                  latest.trailer,
-                ) && (
-                  <button
-                    onClick={() =>
-                      onPlay(
-                        {
-                          ...latest,
-                          id: latest.id + ":trailer",
-                          title: latest.title + " · Trailer",
-                          url: latest.trailer,
-                          position: 0,
-                          watched: false,
-                        },
-                        0,
-                      )
-                    }
-                  >
-                    ▶ Trailer
-                  </button>
-                )}
-              {latest.url && (
-                <>
-                  {!!latest.position &&
-                    !latest.watched &&
-                    latest.kind !== "live" && (
-                      <button
-                        className="primary"
-                        onClick={() => onPlay(latest)}
-                      >
-                        Continuar de onde parou
-                      </button>
-                    )}
-                  <button
-                    data-initial-focus
-                    className={latest.position ? "" : "primary"}
-                    onClick={() => onPlay(latest, 0)}
-                  >
-                    {latest.position && latest.kind !== "live"
-                      ? "Assistir do início"
-                      : "▶ Assistir"}
-                  </button>
-                </>
+        <div className="details-header">
+          <button className="close" onClick={onClose}>
+            ← Voltar
+          </button>
+          <div className="details-top">
+            <div className="details-poster">
+              {latest.image ? (
+                <PosterImage url={latest.image} />
+              ) : (
+                <span>▶</span>
               )}
-              <button
-                onClick={() => patch(latest, { favorite: !latest.favorite })}
-              >
-                {latest.favorite ? "★ Remover favorito" : "☆ Favoritar"}
-              </button>
             </div>
-            <p>
-              Formato fornecido:{" "}
-              {formatsFor(latest)
-                .filter((f) => f !== "auto")
-                .map((f) => formatLabels[f])
-                .join(", ") || "identificação automática pelo player"}
-            </p>
-            {!latest.url && latest.kind !== "series" && (
-              <p>A fonte não forneceu uma URL de reprodução para este item.</p>
-            )}
+            <div>
+              <span className="eyebrow">
+                {latest.kind === "movie"
+                  ? "FILME"
+                  : latest.kind === "series"
+                    ? "SÉRIE"
+                    : "TV AO VIVO"}{" "}
+                · {latest.category}
+              </span>
+              <h1>{latest.title}</h1>
+              <p className="details-meta">
+                {[
+                  latest.year,
+                  latest.duration
+                    ? `${Math.round(latest.duration / 60000)} min`
+                    : null,
+                  latest.ageRating,
+                  latest.rating ? `${latest.rating.toFixed(1)} / 10` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              {latest.genre && <p>{latest.genre}</p>}
+              <p>
+                {latest.description ||
+                  (busy
+                    ? "Carregando detalhes da fonte…"
+                    : "Sinopse não fornecida pela fonte.")}
+              </p>
+              {latest.director && (
+                <p>
+                  <b>Direção:</b> {latest.director}
+                </p>
+              )}
+              {!!latest.cast?.length && (
+                <p>
+                  <b>Elenco:</b> {latest.cast.join(", ")}
+                </p>
+              )}
+              <div className="actions">
+                {latest.trailer &&
+                  /^https?:\/\/.*\.(mp4|m3u8|ts|mpd)(?:[?#]|$)/i.test(
+                    latest.trailer,
+                  ) && (
+                    <button
+                      onClick={() =>
+                        onPlay(
+                          {
+                            ...latest,
+                            id: latest.id + ":trailer",
+                            title: latest.title + " · Trailer",
+                            url: latest.trailer,
+                            position: 0,
+                            watched: false,
+                          },
+                          0,
+                        )
+                      }
+                    >
+                      ▶ Trailer
+                    </button>
+                  )}
+                {latest.url && (
+                  <>
+                    {!!latest.position &&
+                      !latest.watched &&
+                      latest.kind !== "live" && (
+                        <button
+                          className="primary"
+                          onClick={() => onPlay(latest)}
+                        >
+                          Continuar de onde parou
+                        </button>
+                      )}
+                    <button
+                      data-initial-focus
+                      className={latest.position ? "" : "primary"}
+                      onClick={() => onPlay(latest, 0)}
+                    >
+                      {latest.position && latest.kind !== "live"
+                        ? "Assistir do início"
+                        : "▶ Assistir"}
+                    </button>
+                  </>
+                )}
+                <button
+                  onClick={() => patch(latest, { favorite: !latest.favorite })}
+                >
+                  {latest.favorite ? "★ Remover favorito" : "☆ Favoritar"}
+                </button>
+              </div>
+              <p>
+                Formato fornecido:{" "}
+                {formatsFor(latest)
+                  .filter((f) => f !== "auto")
+                  .map((f) => formatLabels[f])
+                  .join(", ") || "identificação automática pelo player"}
+              </p>
+              {!latest.url && latest.kind !== "series" && (
+                <p>
+                  A fonte não forneceu uma URL de reprodução para este item.
+                </p>
+              )}
+            </div>
           </div>
         </div>
-        {latest.kind === "live" && (
-          <section>
-            <h2>{guide.current?.title || "Programação indisponível"}</h2>
-            <p>A seguir: {guide.next?.title || "Programação indisponível"}</p>
-            <label>
-              Associar EPG
-              <TVSelect
-                value={latest.tvgId || ""}
-                onChange={(e) => patch(latest, { tvgId: e.target.value })}
-              >
-                <option value="">Sem associação</option>
-                {[
-                  ...new Set(
-                    epg
-                      .filter((p) => p.sourceId === latest.sourceId)
-                      .map((p) => p.channel),
-                  ),
-                ].map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </TVSelect>
-            </label>
-          </section>
-        )}
-        {latest.kind === "series" && !latest.episode && (
-          <section>
-            <h2>Temporadas e episódios</h2>
-            {source && supportsMetadata(source) && (
-              <button
-                disabled={busy}
-                onClick={async () => {
-                  await refreshEpisodes();
-                }}
-              >
-                Atualizar episódios
-              </button>
-            )}
-            {related.length ? (
-              <>
-                <label>
-                  Temporada
-                  <TVSelect
-                    value={season}
-                    onChange={(e) => setSeason(+e.target.value)}
-                  >
-                    {[...new Set(related.map((m) => m.season))].map((n) => (
-                      <option key={n} value={n}>
-                        Temporada {n}
-                      </option>
-                    ))}
-                  </TVSelect>
-                </label>
-                {related
-                  .filter((m) => m.season === season)
-                  .map((m) => (
-                    <div className="episode" key={m.id}>
-                      <div>
-                        {m.image && (
-                          <div className="episode-image">
-                            <PosterImage url={m.image} />
-                          </div>
-                        )}
-                        <strong>
-                          {m.watched ? "✓ " : ""}E{m.episode} · {m.title}
-                        </strong>
-                        {m.description && <p>{m.description}</p>}
-                        {m.duration && (
-                          <small>{Math.round(m.duration / 60000)} min</small>
-                        )}
-                        {m.position && m.duration && (
-                          <progress max={m.duration} value={m.position} />
-                        )}
-                      </div>
-                      <div className="actions">
-                        {m.position && !m.watched && (
-                          <button onClick={() => onPlay(m)}>
-                            Continuar episódio
-                          </button>
-                        )}
-                        <button onClick={() => onPlay(m, 0)}>
-                          {m.position
-                            ? "Assistir do início"
-                            : "▶ Assistir episódio"}
-                        </button>
-                        <button
-                          onClick={() =>
-                            patch(m, {
-                              watched: !m.watched,
-                              position: !m.watched ? 0 : m.position,
-                            })
-                          }
-                        >
-                          {m.watched
-                            ? "Marcar não assistido"
-                            : "Marcar assistido"}
-                        </button>
-                      </div>
-                    </div>
+        <div className="details-body">
+          {latest.kind === "live" && (
+            <section>
+              <h2>{guide.current?.title || "Programação indisponível"}</h2>
+              <p>A seguir: {guide.next?.title || "Programação indisponível"}</p>
+              <label>
+                Associar EPG
+                <TVSelect
+                  value={latest.tvgId || ""}
+                  onChange={(e) => patch(latest, { tvgId: e.target.value })}
+                >
+                  <option value="">Sem associação</option>
+                  {[
+                    ...new Set(
+                      epg
+                        .filter((p) => p.sourceId === latest.sourceId)
+                        .map((p) => p.channel),
+                    ),
+                  ].map((c) => (
+                    <option key={c}>{c}</option>
                   ))}
-              </>
-            ) : (
-              <p>A fonte ainda não forneceu episódios estruturados.</p>
-            )}
-          </section>
-        )}
-        <section>
-          <h3>Biblioteca</h3>
-          <div className="actions">
-            {latest.lastWatched && (
-              <button
-                onClick={() =>
-                  patch(latest, {
-                    position: 0,
-                    lastWatched: undefined,
-                    watched: false,
-                  })
-                }
-              >
-                Remover histórico
-              </button>
-            )}
-            <button onClick={() => patch(latest, { watched: !latest.watched })}>
-              {latest.watched ? "Marcar não assistido" : "Marcar assistido"}
-            </button>
-          </div>
-        </section>
-        {latest.kind !== "live" && (
-          <section>
-            <h3>Informações adicionais</h3>
-            <div className="actions">
+                </TVSelect>
+              </label>
+            </section>
+          )}
+          {latest.kind === "series" && !latest.episode && (
+            <section>
+              <h2>Temporadas e episódios</h2>
               {source && supportsMetadata(source) && (
                 <button
                   disabled={busy}
                   onClick={async () => {
-                    setBusy(true);
-                    try {
-                      await save(await sourceMetadata(source, latest));
-                      setNotice("Metadados da fonte atualizados.");
-                    } catch {
-                      setNotice("Metadados indisponíveis nesta fonte.");
-                    } finally {
-                      setBusy(false);
-                    }
+                    await refreshEpisodes();
                   }}
                 >
-                  Atualizar detalhes da fonte
+                  Atualizar episódios
                 </button>
               )}
-              {settings.tmdbEnabled && (
+              {related.length ? (
+                <>
+                  <label>
+                    Temporada
+                    <TVSelect
+                      value={season}
+                      onChange={(e) => setSeason(+e.target.value)}
+                    >
+                      {[...new Set(related.map((m) => m.season))].map((n) => (
+                        <option key={n} value={n}>
+                          Temporada {n}
+                        </option>
+                      ))}
+                    </TVSelect>
+                  </label>
+                  {related
+                    .filter((m) => m.season === season)
+                    .map((m) => (
+                      <div className="episode" key={m.id}>
+                        <div>
+                          {m.image && (
+                            <div className="episode-image">
+                              <PosterImage url={m.image} />
+                            </div>
+                          )}
+                          <strong>
+                            {m.watched ? "✓ " : ""}E{m.episode} · {m.title}
+                          </strong>
+                          {m.description && <p>{m.description}</p>}
+                          {m.duration && (
+                            <small>{Math.round(m.duration / 60000)} min</small>
+                          )}
+                          {m.position && m.duration && (
+                            <progress max={m.duration} value={m.position} />
+                          )}
+                        </div>
+                        <div className="actions">
+                          {m.position && !m.watched && (
+                            <button onClick={() => onPlay(m)}>
+                              Continuar episódio
+                            </button>
+                          )}
+                          <button onClick={() => onPlay(m, 0)}>
+                            {m.position
+                              ? "Assistir do início"
+                              : "▶ Assistir episódio"}
+                          </button>
+                          <button
+                            onClick={() =>
+                              patch(m, {
+                                watched: !m.watched,
+                                position: !m.watched ? 0 : m.position,
+                              })
+                            }
+                          >
+                            {m.watched
+                              ? "Marcar não assistido"
+                              : "Marcar assistido"}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </>
+              ) : (
+                <p>A fonte ainda não forneceu episódios estruturados.</p>
+              )}
+            </section>
+          )}
+          <section>
+            <h3>Biblioteca</h3>
+            <div className="actions">
+              {latest.lastWatched && (
                 <button
-                  disabled={busy}
+                  onClick={() =>
+                    patch(latest, {
+                      position: 0,
+                      lastWatched: undefined,
+                      watched: false,
+                    })
+                  }
+                >
+                  Remover histórico
+                </button>
+              )}
+              <button
+                onClick={() => patch(latest, { watched: !latest.watched })}
+              >
+                {latest.watched ? "Marcar não assistido" : "Marcar assistido"}
+              </button>
+            </div>
+          </section>
+          {latest.kind !== "live" && (
+            <section>
+              <h3>Informações adicionais</h3>
+              <div className="actions">
+                {source && supportsMetadata(source) && (
+                  <button
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        await save(await sourceMetadata(source, latest));
+                        setNotice("Metadados da fonte atualizados.");
+                      } catch {
+                        setNotice("Metadados indisponíveis nesta fonte.");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Atualizar detalhes da fonte
+                  </button>
+                )}
+                {settings.tmdbEnabled && (
+                  <button
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        setCandidates(await searchMetadata(latest, settings));
+                        setNotice(
+                          "Escolha a correspondência correta. Nenhum título é associado automaticamente.",
+                        );
+                      } catch (error) {
+                        setNotice(
+                          error instanceof Error
+                            ? error.message
+                            : "Pesquisa indisponível",
+                        );
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Pesquisar metadados no TMDB
+                  </button>
+                )}
+              </div>
+              {candidates.map((c) => (
+                <button
+                  className="metadata-candidate"
+                  key={c.id}
                   onClick={async () => {
-                    setBusy(true);
                     try {
-                      setCandidates(await searchMetadata(latest, settings));
-                      setNotice(
-                        "Escolha a correspondência correta. Nenhum título é associado automaticamente.",
+                      const info = await tmdbDetails(c.id, c.type, settings);
+                      const changes = Object.fromEntries(
+                        Object.entries(info).filter(
+                          ([key]) => !latest[key as keyof Media],
+                        ),
                       );
-                    } catch (error) {
-                      setNotice(
-                        error instanceof Error
-                          ? error.message
-                          : "Pesquisa indisponível",
-                      );
-                    } finally {
-                      setBusy(false);
+                      await save(changes);
+                      setCandidates([]);
+                      setNotice("Metadados adicionais associados.");
+                    } catch {
+                      setNotice("Não foi possível carregar os metadados.");
                     }
                   }}
                 >
-                  Pesquisar metadados no TMDB
+                  {c.title} {c.year}
                 </button>
-              )}
-            </div>
-            {candidates.map((c) => (
-              <button
-                className="metadata-candidate"
-                key={c.id}
-                onClick={async () => {
-                  try {
-                    const info = await tmdbDetails(c.id, c.type, settings);
-                    const changes = Object.fromEntries(
-                      Object.entries(info).filter(
-                        ([key]) => !latest[key as keyof Media],
-                      ),
-                    );
-                    await save(changes);
-                    setCandidates([]);
-                    setNotice("Metadados adicionais associados.");
-                  } catch {
-                    setNotice("Não foi possível carregar os metadados.");
-                  }
-                }}
-              >
-                {c.title} {c.year}
-              </button>
-            ))}
-          </section>
-        )}
-        <p role="status">{notice}</p>
+              ))}
+            </section>
+          )}
+          <p role="status">{notice}</p>
+        </div>
       </article>
     </div>
   );

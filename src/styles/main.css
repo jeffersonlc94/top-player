@@ -1727,3 +1727,154 @@ input[type="file"] {
   bottom: auto;
   max-height: calc(100% - 12rem);
 }
+
+.device-section,
+.settings-content {
+  min-width: 0;
+}
+.device-info {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 0.4rem 1rem;
+  font-size: 0.85rem;
+}
+.device-info dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.panel-address {
+  overflow-wrap: anywhere;
+  font-size: 0.8rem !important;
+}
+.device-pairing {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  align-items: start;
+}
+.device-pairing > h3,
+.device-pairing > p,
+.device-pairing > button,
+.pair-approval {
+  grid-column: 1 / -1;
+  margin: 0.25rem 0;
+}
+.device-pairing img {
+  grid-column: 1;
+  grid-row: 3 / 5;
+  width: 240px;
+  height: 240px;
+  margin: 0;
+}
+.device-code {
+  grid-column: 2;
+  grid-row: 3;
+  display: grid;
+  gap: 0.4rem;
+}
+.device-code strong {
+  font-size: 2.6rem;
+  letter-spacing: 0.3em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.device-code small {
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.connection-state {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.status-dot {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: #ef4444;
+  flex: 0 0 auto;
+}
+.connection-state.online .status-dot {
+  background: #22c55e;
+}
+.details-poster {
+  align-self: start;
+  min-width: 0;
+}
+.details-top > div {
+  min-width: 0;
+}
+.series-details {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: 90vh;
+}
+.series-details .details-header {
+  flex: 0 0 auto;
+  padding-bottom: 0.7rem;
+  border-bottom: 1px solid #484951;
+}
+.series-details .details-top {
+  grid-template-columns: 5rem minmax(0, 1fr);
+  gap: 1rem;
+}
+.series-details .details-top h1 {
+  font-size: 1.35rem;
+  margin: 0.3rem 0;
+}
+.series-details .details-top p {
+  font-size: 0.8rem;
+  margin: 0.3rem 0;
+  max-height: 2.7rem;
+  overflow: hidden;
+}
+.series-details .details-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.5rem;
+}
+.series-details .details-body > section:first-child {
+  border-top: 0;
+  margin-top: 0.5rem;
+  padding-top: 0.3rem;
+}
+.series-details .details-backdrop {
+  object-fit: cover;
+  height: 16rem;
+}
+.episode-image {
+  float: none;
+  flex: 0 0 6rem;
+  align-self: start;
+}
+.episode > div:first-child {
+  min-width: 0;
+}
+
+.device-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.2rem;
+  align-items: start;
+}
+.device-columns > *,
+.device-management {
+  min-width: 0;
+}
+.device-management p {
+  font-size: 0.8rem;
+}
+.device-columns .device-pairing {
+  margin-top: 0;
+}
+.device-columns .device-pairing > p {
+  font-size: 0.78rem;
+}
+@media (max-width: 1400px) {
+  .device-columns {
+    grid-template-columns: 1fr;
+  }
+}

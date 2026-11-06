@@ -23,6 +23,7 @@ export function useAutomaticMetadata(items: Media[], enabled = true) {
               !supportsMetadata(source) ||
               pending.has(item.id) ||
               (item.metadataSource === "provider" &&
+                !!item.description &&
                 Date.now() - (item.metadataChecked || 0) < 3600000) ||
               Date.now() - (attempted.get(item.id) || 0) < 300000
             )

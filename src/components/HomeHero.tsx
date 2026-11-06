@@ -31,8 +31,11 @@ export function HomeHero({
   }, [movies]);
   const [selected, setSelected] = useState("");
   const featured =
-    pool.find((m) => m.id === selected) ||
+    movies.find((m) => m.id === selected) ||
     pool[seed.current % Math.max(1, pool.length)];
+  useEffect(() => {
+    if (!selected && featured) setSelected(featured.id);
+  }, [featured?.id, selected]);
   useAutomaticMetadata(featured ? [featured] : []);
   const advance = (direction: number) => {
     if (!pool.length) return;
@@ -76,7 +79,9 @@ export function HomeHero({
         <p>
           {featured?.description ||
             (featured
-              ? "Sinopse não fornecida pela fonte."
+              ? featured.metadataSource === "provider"
+                ? "Sinopse indisponível na fonte."
+                : "Carregando sinopse da fonte…"
               : "Canais, filmes e séries reunidos em uma experiência que é sua.")}
         </p>
         <div className="actions">

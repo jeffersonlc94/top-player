@@ -41,7 +41,10 @@ test("pareamento HTTP exige aprovação autenticada da TV e retorna sessão para
       await call("/api/devices/" + id + "/pairing", "POST", {}, key)
     ).json();
     expect(pair).not.toHaveProperty("key");
-    const claim = await (await call("/api/pair/" + pair.token, "POST")).json();
+    expect(pair.code).toMatch(/^\d{4}$/);
+    const claim = await (
+      await call("/api/pair-code", "POST", { device: id, code: pair.code })
+    ).json();
     expect(claim).not.toHaveProperty("session");
     const poll = () =>
       fetch(base + "/api/pair/" + pair.token, {
@@ -84,6 +87,15 @@ test("pareamento HTTP exige aprovação autenticada da TV e retorna sessão para
         )
       ).status,
     ).toBe(403);
+    for (let i = 0; i < 4; i++)
+      expect(
+        (await call("/api/pair-code", "POST", { device: id, code: "0000" }))
+          .status,
+      ).toBe(401);
+    expect(
+      (await call("/api/pair-code", "POST", { device: id, code: "0000" }))
+        .status,
+    ).toBe(429);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     await rm(directory, { recursive: true, force: true });

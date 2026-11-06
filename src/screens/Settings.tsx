@@ -43,9 +43,10 @@ export function SettingsScreen({
   } = useStore();
   const [tab, setTab] = useState(initialTab),
     [notice, setNotice] = useState(""),
-    [showKey, setShowKey] = useState(false),
     [estimate, setEstimate] = useState(""),
     [epgSource, setEpgSource] = useState("");
+  const panelConnected =
+    !!settings.managerUrl && managerStatus === "Conectado ao painel";
   const identity = useMemo(deviceIdentity, []);
   const [allowedFormats, setAllowedFormats] = useState(
     new Set<StreamFormat>(["auto"]),
@@ -613,83 +614,94 @@ export function SettingsScreen({
             </section>
           )}
           {tab === "Dispositivo" && (
-            <section>
+            <section className="device-section">
               <h2>Seu dispositivo</h2>
-              <Suspense fallback={<p>Preparando pareamento…</p>}>
-                <DevicePairing base={settings.managerUrl} />
-              </Suspense>
-              <dl className="device-info">
-                <dt>IP da TV</dt>
-                <dd>{identity.ip || "Indisponível neste ambiente"}</dd>
-                <dt>Endereço MAC</dt>
-                <dd>{identity.mac || "Não disponibilizado pelo sistema"}</dd>
-                <dt>Identificador</dt>
-                <dd>{identity.id}</dd>
-                <dt>Device Key</dt>
-                <dd>
-                  {showKey ? identity.key : "•••• •••• •••• ••••"}{" "}
-                  <button onClick={() => setShowKey((v) => !v)}>
-                    {showKey ? "Ocultar chave" : "Mostrar chave"}
-                  </button>
-                </dd>
-              </dl>
-              <p>
-                A Device Key autoriza o gerenciamento deste aplicativo.
-                Compartilhe somente com quem pode alterar suas listas.
-              </p>
-              <h3>Painel pelo navegador</h3>
-              <p>
-                O serviço de gerenciamento deve estar em um computador ou
-                servidor da mesma rede e permanecer ligado para usar o painel. A
-                TV continua reproduzindo suas fontes com o serviço desligado.
-              </p>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const value = String(
-                    new FormData(e.currentTarget).get("managerUrl") || "",
-                  );
-                  try {
-                    const u = new URL(value);
-                    if (
-                      !["http:", "https:"].includes(u.protocol) ||
-                      u.username ||
-                      u.password
-                    )
-                      throw Error();
-                    void save({ managerUrl: u.origin, managerRevision: 0 });
-                  } catch {
-                    setNotice("Informe um URL HTTP ou HTTPS valido.");
-                  }
-                }}
+              <p
+                className={`connection-state ${settings.managerUrl && managerStatus === "Conectado ao painel" ? "online" : "offline"}`}
+                role="status"
               >
-                <label>
-                  URL do painel
-                  <input
-                    name="managerUrl"
-                    type="url"
-                    defaultValue={settings.managerUrl}
-                    placeholder="http://IP_DO_COMPUTADOR:8790"
-                  />
-                </label>
-                <button>Conectar painel</button>
-                <button
-                  type="button"
-                  onClick={() => save({ managerUrl: "", managerRevision: 0 })}
-                >
-                  Desconectar painel
-                </button>
-              </form>
-              <p role="status">{managerStatus}</p>
-              {settings.managerUrl && (
-                <p className="panel-address">
-                  {settings.managerUrl}/?device={identity.id}
-                </p>
-              )}
-              <p>
-                Use a Device Key para entrar no painel. Prefira HTTPS; HTTP na
-                rede local não criptografa os dados.
+                <span className="status-dot" />
+                {settings.managerUrl && managerStatus === "Conectado ao painel"
+                  ? "Conectado"
+                  : "Desconectado"}
               </p>
+              <div className="device-columns">
+                <Suspense fallback={<p>Preparando pareamento…</p>}>
+                  <DevicePairing base={settings.managerUrl} />
+                </Suspense>
+                <div className="device-management">
+                  <dl className="device-info">
+                    <dt>IP da TV</dt>
+                    <dd>{identity.ip || "Indisponível neste ambiente"}</dd>
+                    <dt>Endereço MAC</dt>
+                    <dd>
+                      {identity.mac || "Não disponibilizado pelo sistema"}
+                    </dd>
+                    <dt>Identificador</dt>
+                    <dd>{identity.id}</dd>
+                  </dl>
+                  <h3>Painel pelo navegador</h3>
+                  <p>
+                    O serviço de gerenciamento deve estar em um computador ou
+                    servidor da mesma rede e permanecer ligado para usar o
+                    painel. A TV continua reproduzindo suas fontes com o serviço
+                    desligado.
+                  </p>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const value = String(
+                        new FormData(e.currentTarget).get("managerUrl") || "",
+                      );
+                      try {
+                        const u = new URL(value);
+                        if (
+                          !["http:", "https:"].includes(u.protocol) ||
+                          u.username ||
+                          u.password
+                        )
+                          throw Error();
+                        void save({ managerUrl: u.origin, managerRevision: 0 });
+                      } catch {
+                        setNotice("Informe um URL HTTP ou HTTPS valido.");
+                      }
+                    }}
+                  >
+                    <label>
+                      URL do painel
+                      <input
+                        name="managerUrl"
+                        type="url"
+                        defaultValue={settings.managerUrl}
+                        placeholder="http://IP_DO_COMPUTADOR:8790"
+                      />
+                    </label>
+                    {!panelConnected && <button>Conectar painel</button>}
+                    {panelConnected && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          useStore.setState({ managerStatus: "Desconectado" });
+                          void save({ managerUrl: "", managerRevision: 0 });
+                        }}
+                      >
+                        Desconectar painel
+                      </button>
+                    )}
+                  </form>
+                  <p role="status">{managerStatus}</p>
+                  {settings.managerUrl && (
+                    <p className="panel-address">
+                      {settings.managerUrl}/?device={identity.id}
+                    </p>
+                  )}
+                  <p>
+                    Use os quatro números temporários ou o QR Code e autorize
+                    nesta TV. Prefira HTTPS; HTTP na rede local não criptografa
+                    os dados.
+                  </p>
+                </div>
+              </div>
             </section>
           )}
           {tab === "Armazenamento" && (
@@ -770,7 +782,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.4.1</h2>
+              <h2>TOP PLAYER 1.4.2</h2>
               <button
                 onClick={() => setNotice(JSON.stringify(performanceSummary()))}
               >

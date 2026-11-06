@@ -112,3 +112,11 @@ Capas e sinopses são consultadas automaticamente na fonte para a página visív
 Detalhes de filmes abrem com foco em Assistir. Geral exibe preferências básicas; cores e tema ficam na nova aba Aparência. O menu de áudio/legendas ficou menor, com navegação restrita às opções e ajuste de tempo recolhido. Adiantar/atrasar legenda usa passos de 0,25 segundo; não altera o áudio. A Home enquadra a capa vertical inteira e usa fundos horizontais quando disponíveis.
 
 Na TV real, os 36 títulos da página Netflix consultada receberam 36 capas distintas automaticamente, e Cerco ao Palácio abriu com oito episódios sem atualização manual. O episódio reproduziu via AVPlay; foco inicial do filme e abertura de Geral sem controles de cores foram confirmados. Validação: 48 testes de lógica e 12 de navegador.
+
+## Ajustes 1.4.2
+
+Dispositivo usa duas colunas com QR menor, identificador com quebra de linha e Device Key temporária de quatro números. O painel aceita os quatro números na entrada manual, com expiração, limite de tentativas e autorização obrigatória na TV; a credencial interna permanece protegida. A conexão mostra indicador verde/vermelho e um único botão conforme a configuração.
+
+Séries mantêm o cabeçalho e a capa fixos enquanto temporadas/episódios rolam em uma área própria. A capa deixa de esticar para acompanhar a altura do texto. O destaque da Home mantém o mesmo filme durante a chegada dos metadados, evitando que a atualização da sinopse troque o título. Consultas sem sinopse podem ser tentadas novamente. Ícone atualizado em PNG e fonte SVG própria.
+
+Validação automatizada: 48 testes de lógica e 13 de navegador.

@@ -117,6 +117,12 @@ async function save() {
 $("login").onsubmit = safely(async () => {
   device = field($("login"), "device").value.trim();
   key = field($("login"), "key").value.trim();
+  if (/^\d{4}$/.test(key)) {
+    const code = key;
+    key = "";
+    await pairFromCode(code, device);
+    return;
+  }
   await reload();
   const ip = field($("login"), "ip").value.trim(),
     mac = field($("login"), "mac")
@@ -230,18 +236,25 @@ for (const [id, action, method] of [
     );
   });
 
-async function pairFromCode() {
+async function pairFromCode(code, deviceId) {
   const params = new URLSearchParams(location.hash.slice(1)),
-    token = params.get("pair");
-  if (!token) return;
+    initialToken = params.get("pair");
+  let token = initialToken;
+  if (!token && !code) return;
   history.replaceState(null, "", location.pathname);
   notice("Solicitando autorização na TV…");
   try {
-    let response = await fetch("/api/pair/" + encodeURIComponent(token), {
-      method: "POST",
-    });
+    let response = await fetch(
+      code ? "/api/pair-code" : "/api/pair/" + encodeURIComponent(token),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: code ? JSON.stringify({ device: deviceId, code }) : undefined,
+      },
+    );
     let request = await response.json();
     if (!response.ok) throw Error(request.error);
+    token = request.token;
     notice(
       "Confirme na TV o código " +
         request.code +

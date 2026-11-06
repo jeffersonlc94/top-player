@@ -22,8 +22,11 @@ export function startManagement() {
     running = true;
     try {
       const state = useStore.getState();
-      if (!state.settings.managerUrl || state.busy || state.catalogLoading)
+      if (!state.settings.managerUrl) {
+        if (state.managerStatus !== "Desconectado")
+          useStore.setState({ managerStatus: "Desconectado" });
         return;
+      }
       const url = new URL(state.settings.managerUrl);
       if (
         !["http:", "https:"].includes(url.protocol) ||
@@ -62,6 +65,17 @@ export function startManagement() {
         registered = true;
       }
       const route = "/api/devices/" + identity.id;
+      if (state.busy || state.catalogLoading) {
+        await request(route + "/status", "POST", {
+          items: state.items.length,
+          programmes: state.epg.length,
+          busy: true,
+          version: "1.4.2",
+        });
+        if (useStore.getState().settings.managerUrl === base)
+          useStore.setState({ managerStatus: "Conectado ao painel" });
+        return;
+      }
       const change = await request(
         route + "/changes?since=" + state.settings.managerRevision,
       );
@@ -148,8 +162,9 @@ export function startManagement() {
         items: current.items.length,
         programmes: current.epg.length,
         busy: current.busy,
-        version: "1.4.1",
+        version: "1.4.2",
       });
+      if (useStore.getState().settings.managerUrl !== base) return;
       if (current.managerStatus !== "Conectado ao painel")
         useStore.setState({ managerStatus: "Conectado ao painel" });
     } catch {

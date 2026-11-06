@@ -38,10 +38,11 @@ export function DevicePairing({ base }: { base: string }) {
       const url = new URL("/", base);
       url.hash = "pair=" + value.token;
       const png = await QRCode.toDataURL(url.href, {
-        width: 340,
+        width: 240,
         margin: 2,
         errorCorrectionLevel: "M",
       });
+      setNow(Date.now());
       setPair(value);
       setImage(png);
       setNotice(
@@ -102,13 +103,24 @@ export function DevicePairing({ base }: { base: string }) {
             O computador que hospeda o painel deve estar ligado e na mesma rede
             da TV e do celular.
           </p>
+          {pair && now < pair.expires && pair.status !== "approved" && (
+            <div className="device-code">
+              <span>Device Key</span>
+              <strong>{pair.code}</strong>
+              <small>
+                4 números · expira em{" "}
+                {Math.max(0, Math.ceil((pair.expires - now) / 1000))} s.
+                Confirme o acesso nesta TV.
+              </small>
+            </div>
+          )}
           {image &&
             pair &&
             now < pair.expires &&
             pair.status !== "approved" && (
               <img
-                width="340"
-                height="340"
+                width="240"
+                height="240"
                 src={image}
                 alt="QR Code temporário de pareamento"
               />

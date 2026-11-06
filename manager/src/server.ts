@@ -44,6 +44,7 @@ export async function createManager(
     ? JSON.parse(saved.toString())
     : {};
   const pairing = new PairingBroker();
+  const codeAttempts = new Map<string, { count: number; until: number }>();
   const pairingUntil = Date.now() + 600000;
   let saveQueue = Promise.resolve();
   const save = () => {
@@ -201,6 +202,35 @@ export async function createManager(
           "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
         });
         res.end(content);
+        return;
+      }
+      if (pathname === "/api/pair-code" && req.method === "POST") {
+        for (const [key, value] of codeAttempts)
+          if (value.until <= Date.now()) codeAttempts.delete(key);
+        const attempt = codeAttempts.get(ip) || {
+          count: 0,
+          until: Date.now() + 120000,
+        };
+        if (attempt.count >= 5) {
+          json(res, 429, {
+            error: "Aguarde dois minutos antes de tentar novamente",
+          });
+          return;
+        }
+        attempt.count++;
+        codeAttempts.set(ip, attempt);
+        try {
+          const data = await body(req, 4096);
+          json(
+            res,
+            200,
+            pairing.claimCode(String(data.device), String(data.code)),
+          );
+        } catch {
+          json(res, 401, {
+            error: "Device Key inválida, expirada ou já utilizada",
+          });
+        }
         return;
       }
       const pairRoute = pathname.match(/^\/api\/pair\/([a-f0-9]{64})$/);

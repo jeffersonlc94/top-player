@@ -12,6 +12,8 @@ WireGuard: o importador rejeita diretivas de execução de scripts. Chaves priva
 
 ## Pareamento por QR Code
 
-Com o painel conectado, abra Configurações → Dispositivo na TV. O QR contém apenas o endereço LAN configurado e um token temporário de 120 segundos. Abra pelo celular, confira o código de seis dígitos e escolha Autorizar celular na TV. A sessão concedida dura duas horas e não permite autorizar outros celulares. A Device Key não faz parte do QR e não precisa ser digitada nesse fluxo. Reiniciar o serviço invalida tokens e sessões.
+Com o painel conectado, abra Configurações → Dispositivo na TV. O QR contém apenas o endereço LAN configurado e um token temporário de 120 segundos. Abra pelo celular, confira o código de quatro dígitos e escolha Autorizar celular na TV. A sessão concedida dura duas horas e não permite autorizar outros celulares. A Device Key não faz parte do QR e não precisa ser digitada nesse fluxo. Reiniciar o serviço invalida tokens e sessões.
 
 O endereço deve usar o IP/nome acessível do computador, não localhost. O computador precisa estar ligado. O painel mostra status, IP e MAC quando informados pelo dispositivo, oferece copiar essas informações e mantém entrada manual com identificador e Device Key; IP/MAC opcionais não substituem a autenticação. Se o Tizen não fornecer MAC, o campo permanece indisponível.
+
+Na versão 1.4.2, a TV mostra Device Key temporária de quatro números (120 segundos). A entrada manual usa esse código e o identificador da TV e exige a mesma confirmação explícita na televisão. São permitidas cinco tentativas por endereço IP a cada dois minutos. A credencial interna de autenticação continua longa e não aparece na interface normal. O indicador verde exige contato bem-sucedido; vermelho indica que não há conexão confirmada.
