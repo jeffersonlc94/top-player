@@ -16,6 +16,7 @@ interface State {
   sources: Source[];
   epg: Programme[];
   settings: Settings;
+  settingsReady: boolean;
   managerStatus: string;
   vpnProfile: {
     name: string;
@@ -66,6 +67,7 @@ export const useStore = create<State>((set, get) => ({
   sources: [],
   epg: [],
   settings: defaults,
+  settingsReady: false,
   vpnProfile: null,
   managerStatus: "Aguardando conexão",
   cancelImport: () => importController?.abort(),
@@ -90,7 +92,19 @@ export const useStore = create<State>((set, get) => ({
         merged.accent = defaults.accent;
       await db.settings.put({ id: "main", value: merged });
     }
-    set({ sources, epg, settings: merged, catalogLoading: true });
+    try {
+      localStorage.setItem(
+        "top-player:appearance",
+        JSON.stringify({ accent: merged.accent, theme: merged.theme }),
+      );
+    } catch {}
+    set({
+      sources,
+      epg,
+      settings: merged,
+      settingsReady: true,
+      catalogLoading: true,
+    });
     try {
       const items = await loadCatalog((items, complete) =>
         set({ items, catalogLoading: !complete }),
@@ -216,14 +230,37 @@ export const useStore = create<State>((set, get) => ({
       set({ items: get().items.map((i) => (i.id === m.id ? next : i)) });
   },
   enrich: async (changes) => {
-    const saved = await Promise.all(
-      changes.map(({ item, changes }) => persistMedia(item, changes)),
-    );
+    const saved: Media[] = [];
+    for (let offset = 0; offset < changes.length; offset += 100) {
+      const batch = changes.slice(offset, offset + 100);
+      await Promise.all(
+        batch.map(({ item }) => writes.get(item.id)).filter(Boolean),
+      );
+      await db.transaction("rw", db.media, async () => {
+        const previous = await db.media.bulkGet(
+          batch.map(({ item }) => item.id),
+        );
+        const rows = batch.map(({ item, changes }, i) => ({
+          ...item,
+          ...previous[i],
+          ...changes,
+        }));
+        await db.media.bulkPut(rows);
+        saved.push(...rows);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
     const byId = new Map(saved.map((m) => [m.id, m]));
     set({ items: get().items.map((m) => byId.get(m.id) || m) });
   },
   configure: async (settings) => {
     const previous = get().settings;
+    try {
+      localStorage.setItem(
+        "top-player:appearance",
+        JSON.stringify({ accent: settings.accent, theme: settings.theme }),
+      );
+    } catch {}
     set({ settings });
     const write = settingsWrites
       .catch(() => {})

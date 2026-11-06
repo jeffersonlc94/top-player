@@ -26,6 +26,7 @@ export function Details({
 }) {
   const { items, sources, settings, epg, patch } = useStore();
   const latest = items.find((m) => m.id === item.id) || item;
+  const [episodePage, setEpisodePage] = useState(0);
   const [season, setSeason] = useState(latest.season || 1),
     [notice, setNotice] = useState(""),
     [candidates, setCandidates] = useState<any[]>([]),
@@ -324,7 +325,10 @@ export function Details({
                     Temporada
                     <TVSelect
                       value={season}
-                      onChange={(e) => setSeason(+e.target.value)}
+                      onChange={(e) => {
+                        setSeason(+e.target.value);
+                        setEpisodePage(0);
+                      }}
                     >
                       {[...new Set(related.map((m) => m.season))].map((n) => (
                         <option key={n} value={n}>
@@ -335,24 +339,29 @@ export function Details({
                   </label>
                   {related
                     .filter((m) => m.season === season)
+                    .slice(episodePage * 20, (episodePage + 1) * 20)
                     .map((m) => (
                       <div className="episode" key={m.id}>
-                        <div>
+                        <div className="episode-summary">
                           {m.image && (
                             <div className="episode-image">
                               <PosterImage url={m.image} />
                             </div>
                           )}
-                          <strong>
-                            {m.watched ? "✓ " : ""}E{m.episode} · {m.title}
-                          </strong>
-                          {m.description && <p>{m.description}</p>}
-                          {m.duration && (
-                            <small>{Math.round(m.duration / 60000)} min</small>
-                          )}
-                          {m.position && m.duration && (
-                            <progress max={m.duration} value={m.position} />
-                          )}
+                          <div className="episode-copy">
+                            <strong>
+                              {m.watched ? "✓ " : ""}E{m.episode} · {m.title}
+                            </strong>
+                            {m.description && <p>{m.description}</p>}
+                            {m.duration && (
+                              <small>
+                                {Math.round(m.duration / 60000)} min
+                              </small>
+                            )}
+                            {m.position && m.duration && (
+                              <progress max={m.duration} value={m.position} />
+                            )}
+                          </div>
                         </div>
                         <div className="actions">
                           {m.position && !m.watched && (
@@ -380,6 +389,26 @@ export function Details({
                         </div>
                       </div>
                     ))}
+                  {related.filter((m) => m.season === season).length > 20 && (
+                    <div className="actions episode-pages">
+                      <button
+                        disabled={!episodePage}
+                        onClick={() => setEpisodePage((p) => p - 1)}
+                      >
+                        Episódios anteriores
+                      </button>
+                      <span>Página {episodePage + 1}</span>
+                      <button
+                        disabled={
+                          (episodePage + 1) * 20 >=
+                          related.filter((m) => m.season === season).length
+                        }
+                        onClick={() => setEpisodePage((p) => p + 1)}
+                      >
+                        Próximos episódios
+                      </button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <p>A fonte ainda não forneceu episódios estruturados.</p>

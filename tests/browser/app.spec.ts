@@ -311,6 +311,23 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
     page.getByRole("button", { name: "⚙ Áudio e legendas", exact: true }),
   ).toBeFocused();
   const slider = page.getByRole("slider", { name: "Posição do vídeo" });
+  await page.evaluate(() =>
+    (window as any).playerProbe.listener.onsubtitlechange(
+      "30000",
+      "Legenda de teste",
+    ),
+  );
+  await expect(page.locator(".subtitle")).toContainText("Legenda de teste");
+  const cue = await page.locator(".subtitle").boundingBox();
+  const controls = await page.locator(".player-controls").boundingBox();
+  expect(cue!.y + cue!.height).toBeLessThan(controls!.y);
+  await slider.focus();
+  await expect(page.locator(".player-fullscreen")).not.toHaveClass(
+    /show-controls/,
+    { timeout: 8000 },
+  );
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator(".player-fullscreen")).toHaveClass(/show-controls/);
   await expect(slider).toHaveAttribute("aria-valuemax", "600");
   await slider.focus();
   const before = await page.evaluate(() => [
@@ -1022,4 +1039,202 @@ test("idiomas complementares respeitam índices AVPlay e podem ser desligados se
   ).toHaveAttribute("aria-pressed", "true");
   expect(queries).toBe(1);
   expect(await page.evaluate(() => (window as any).probePlayer.opens)).toBe(1);
+});
+
+test("Configurações exige OK, Voltar fecha a aba antes de sair e caixas são quadradas", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "⚙ Configurações", exact: true })
+    .click();
+  const appearance = page.getByRole("button", {
+    name: "Aparência",
+    exact: true,
+  });
+  await appearance.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByText("Escolha uma opção", { exact: false }),
+  ).toBeVisible();
+  const player = page.getByRole("button", { name: "Player", exact: true });
+  await player.focus();
+  await page.keyboard.press("Enter");
+  const checkbox = page.getByLabel("Reconexão automática com até 3 tentativas");
+  await expect(checkbox).toBeVisible();
+  const rect = await checkbox.boundingBox();
+  expect(Math.abs(rect!.width - rect!.height)).toBeLessThan(1);
+  const checked = await checkbox.isChecked();
+  await checkbox.focus();
+  await page.keyboard.press("ArrowDown");
+  expect(await checkbox.isChecked()).toBe(checked);
+  await checkbox.focus();
+  await page.keyboard.press("Enter");
+  expect(await checkbox.isChecked()).toBe(!checked);
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByText("Escolha uma opção", { exact: false }),
+  ).toBeVisible();
+  await expect(player).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("BEM-VINDO AO SEU ESPAÇO")).toBeVisible();
+});
+
+test("série longa mantém cabeçalho, separa temporada e pagina episódios sem sobreposição", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "layout",
+      name: "Teste",
+      type: "direct",
+      url: "https://media.example/demo.mp4",
+      kind: "series",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+      updated: Date.now(),
+    });
+    const base = {
+      sourceId: "layout",
+      kind: "series",
+      category: "Drama",
+      series: "Série longa",
+      added: 1,
+    };
+    await db.media.bulkPut([
+      {
+        ...base,
+        id: "root-series",
+        externalId: "root",
+        title: "Série longa",
+        image: "https://media.example/poster.png",
+      },
+      ...Array.from({ length: 25 }, (_, i) => ({
+        ...base,
+        id: "episode-" + i,
+        externalId: String(i),
+        title:
+          "Um título de episódio bastante comprido para testar alinhamento e quebra de linha sem sobrepor os botões",
+        season: 1,
+        episode: i + 1,
+        image: "https://media.example/episode.png",
+        url: "https://media.example/episode.mp4",
+      })),
+    ]);
+    await useStore.getState().load();
+  });
+  await page.getByRole("button", { name: "▤ Séries", exact: true }).click();
+  await page.locator(".card").first().click();
+  await expect(page.locator(".episode")).toHaveCount(20);
+  const back = await page.locator(".details-header .close").boundingBox();
+  const poster = await page.locator(".details-poster").boundingBox();
+  expect(back!.y + back!.height).toBeLessThan(poster!.y);
+  const label = await page.locator(".details-body label").first().boundingBox();
+  const season = await page
+    .getByRole("combobox", { name: "Temporada", exact: true })
+    .boundingBox();
+  expect(season!.y).toBeGreaterThan(label!.y + 15);
+  const text = await page.locator(".episode-copy").first().boundingBox();
+  const actions = await page.locator(".episode .actions").first().boundingBox();
+  expect(text!.x + text!.width).toBeLessThan(actions!.x);
+  await page
+    .getByRole("button", { name: "Próximos episódios", exact: true })
+    .click();
+  await expect(page.locator(".episode")).toHaveCount(5);
+  await expect(page.locator(".details-poster")).toBeVisible();
+});
+
+test("controles somem depois da preparação lenta do AVPlay", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const w = window as any;
+    let state = "NONE";
+    w.webapis = {
+      avplay: {
+        open() {
+          state = "IDLE";
+        },
+        getState() {
+          return state;
+        },
+        setDisplayRect() {},
+        setDisplayMethod() {},
+        setListener() {},
+        setBufferingParam() {},
+        prepareAsync(ok: () => void) {
+          setTimeout(() => {
+            state = "READY";
+            ok();
+          }, 7000);
+        },
+        play() {
+          state = "PLAYING";
+        },
+        stop() {
+          state = "READY";
+        },
+        close() {
+          state = "NONE";
+        },
+        getCurrentTime() {
+          return 120000;
+        },
+        getDuration() {
+          return 600000;
+        },
+        getTotalTrackInfo() {
+          return [];
+        },
+        getCurrentStreamInfo() {
+          return [];
+        },
+        setSilentSubtitle() {},
+      },
+    };
+  });
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "slow",
+      name: "Teste",
+      type: "direct",
+      url: "https://media.example/slow.mp4",
+      kind: "movie",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+      updated: Date.now(),
+    });
+    await db.media.put({
+      id: "slow",
+      sourceId: "slow",
+      externalId: "slow",
+      kind: "movie",
+      title: "Preparação lenta",
+      category: "Teste",
+      url: "https://media.example/slow.mp4",
+      added: 0,
+    });
+    await useStore.getState().load();
+  });
+  await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
+  await page.locator(".card").first().click();
+  await page.getByRole("button", { name: "▶ Assistir", exact: true }).click();
+  await expect(page.locator(".player-fullscreen")).toHaveClass(/show-controls/);
+  await expect(page.getByText("Reproduzindo", { exact: true })).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(page.locator(".player-fullscreen")).not.toHaveClass(
+    /show-controls/,
+    { timeout: 8000 },
+  );
 });

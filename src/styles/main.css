@@ -1998,3 +1998,126 @@ input[type="file"] {
 .player:not(.show-controls) .timeline-focus {
   pointer-events: none;
 }
+
+.settings-content label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 2.5rem;
+}
+input[type="checkbox"],
+.settings-content input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: 0 0 1.3rem;
+  width: 1.3rem;
+  height: 1.3rem;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 2px solid #747682;
+  border-radius: 6px;
+  vertical-align: middle;
+  cursor: pointer;
+  background: #202129;
+}
+input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+input[type="checkbox"]:checked::after {
+  content: "✓";
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #101116;
+}
+input[type="checkbox"]:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 7px var(--accent);
+}
+.details-header > .close {
+  display: block;
+  margin: 0 0 1rem;
+}
+.details-body label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.7rem;
+}
+.details-body label > .tv-select {
+  display: block;
+  min-width: 13rem;
+}
+.details-top {
+  align-items: start;
+}
+.episode {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 11rem;
+  gap: 1rem;
+  align-items: start;
+}
+.episode-summary {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: 0.8rem;
+  align-items: start;
+}
+.episode-summary:not(:has(.episode-image)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.episode-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.episode-copy strong {
+  display: block;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.episode-copy p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0.3rem 0;
+}
+.episode .actions {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  margin: 0;
+}
+.episode .actions button {
+  font-size: 0.78rem;
+  width: 100%;
+}
+.episode-image {
+  width: 6rem;
+  height: auto;
+  aspect-ratio: 16/9;
+  margin: 0;
+  overflow: hidden;
+}
+.episode-image img {
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+}
+.subtitle {
+  z-index: 8;
+}
+.track-panel {
+  z-index: 30;
+}
+.player.show-controls .subtitle-bottom {
+  bottom: calc(var(--player-controls-height, 16rem) + 0.8rem);
+}
+:root:not([data-appearance-ready]) #root {
+  visibility: hidden;
+}

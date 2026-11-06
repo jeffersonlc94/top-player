@@ -50,7 +50,7 @@ export async function checkedUrl(raw: string) {
     throw Error("Destino privado bloqueado");
   return { url: u, address: addresses[0] };
 }
-async function remote(
+export async function remote(
   raw: string,
   range: string | undefined,
   signal: AbortSignal,

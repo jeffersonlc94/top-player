@@ -197,7 +197,11 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     }
   }
   subtitle(show: boolean) {
-    this.api.setSilentSubtitle(this.options.onSubtitle ? true : !show);
+    // Do not force silent mode just because a DOM renderer is registered.
+    // On the DU7700 (Tizen 9) silent=true also suppresses embedded MKV cues.
+    // Engines that render natively send no cue events; engines that deliver
+    // text still use onSubtitle and the app's accessible styled overlay.
+    this.api.setSilentSubtitle(!show);
     if (!show) this.options.onSubtitle?.("", 0);
   }
   setRect(rect: { x: number; y: number; width: number; height: number }) {

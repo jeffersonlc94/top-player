@@ -45,9 +45,11 @@ export function useAutomaticMetadata(items: Media[], enabled = true) {
             }
           }),
         );
-        if (changes.length) await useStore.getState().enrich(changes.splice(0));
+        if (changes.length >= 12)
+          await useStore.getState().enrich(changes.splice(0));
         await new Promise((r) => setTimeout(r, 150));
       }
+      if (changes.length) await useStore.getState().enrich(changes.splice(0));
     };
     const timer = setTimeout(() => void run().catch(() => {}), 600);
     return () => {

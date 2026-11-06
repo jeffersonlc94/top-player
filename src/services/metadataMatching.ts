@@ -1,5 +1,5 @@
 import type { Media } from "../models";
-const normalized = (title: string) =>
+export const normalized = (title: string) =>
   title
     .normalize("NFKC")
     .toLocaleLowerCase("pt-BR")

@@ -54,6 +54,7 @@ export function Player({
   statusRef.current = status;
   callbacks.current = { onClose, onChannel, onNext };
   captionRef.current = settings.subtitles;
+  const controlsActivity = useRef<() => void>(() => {});
   const rediscover = useRef<(rows: any[]) => void>(() => {});
   const preferences = useRef<ItemPreferences>({});
   const remember = (patch: ItemPreferences) => {
@@ -483,25 +484,42 @@ export function Player({
       setControls(true);
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (
-          statusRef.current === "Reproduzindo" &&
-          !host.current?.querySelector(".timeline-focus:focus")
-        ) {
+        if (["Reproduzindo", "Pausado"].includes(statusRef.current)) {
           setControls(false);
           if (host.current?.contains(document.activeElement))
             (document.activeElement as HTMLElement)?.blur();
         }
       }, 6000);
     };
+    controlsActivity.current = show;
     show();
-    document.addEventListener("keydown", show);
+    document.addEventListener("keydown", show, true);
     document.addEventListener("mousemove", show);
     return () => {
       clearTimeout(timer);
-      document.removeEventListener("keydown", show);
+      document.removeEventListener("keydown", show, true);
       document.removeEventListener("mousemove", show);
     };
-  }, [preview, item.id, trackMenu]);
+  }, [
+    preview,
+    item.id,
+    trackMenu,
+    status === "Reproduzindo" || status === "Pausado",
+  ]);
+  useEffect(() => {
+    const controls =
+      host.current?.querySelector<HTMLElement>(".player-controls");
+    if (!controls) return;
+    const update = () =>
+      host.current?.style.setProperty(
+        "--player-controls-height",
+        controls.offsetHeight + "px",
+      );
+    const observer = new ResizeObserver(update);
+    observer.observe(controls);
+    update();
+    return () => observer.disconnect();
+  }, [preview]);
   const closeTracks = () => {
     setTrackMenu(false);
     requestAnimationFrame(() =>
@@ -655,7 +673,7 @@ export function Player({
             position={position}
             duration={duration}
             onCommit={commitSeek}
-            onActivity={() => setControls(true)}
+            onActivity={() => controlsActivity.current()}
           />
         )}
         <div className="actions">

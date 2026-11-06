@@ -1,4 +1,10 @@
 import { db } from "../database/db";
+import { deviceIdentity } from "../services/device";
+let managerBase = "";
+export function imageCacheManager(base: string) {
+  managerBase = base;
+}
+const inflight = new Map<string, Promise<Blob>>();
 let active = 0;
 let lastPrune = 0,
   storedSincePrune = 0;
@@ -23,11 +29,7 @@ export async function pruneImages(maxBytes: number) {
     size -= row.size;
   }
 }
-export async function cachedImage(
-  url: string,
-  signal: AbortSignal,
-  maxBytes: number,
-) {
+async function loadImage(url: string, _signal: AbortSignal, maxBytes: number) {
   const parsed = new URL(url);
   if (
     !["https:", "http:"].includes(parsed.protocol) ||
@@ -36,18 +38,36 @@ export async function cachedImage(
   )
     throw Error();
   const cached = await db.images.get(url);
-  if (cached && cached.fetched && Date.now() - cached.fetched < 7 * 86400000) {
+  if (cached) {
     await db.images.update(url, { touched: Date.now() });
     return cached.blob;
   }
   const release = await slot();
   const timeoutController = new AbortController();
   const abort = () => timeoutController.abort();
-  signal.addEventListener("abort", abort, { once: true });
+
   const timeout = setTimeout(abort, 15000);
   try {
-    signal.throwIfAborted();
-    const response = await fetch(url, {
+    let response: Response | undefined;
+    if (managerBase) {
+      const identity = deviceIdentity();
+      try {
+        const local = await fetch(
+          new URL("/api/devices/" + identity.id + "/artwork", managerBase),
+          {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + identity.key,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ url }),
+            signal: AbortSignal.timeout(5000),
+          },
+        );
+        if (local.ok) response = local;
+      } catch {}
+    }
+    response ||= await fetch(url, {
       signal: timeoutController.signal,
       credentials: "omit",
       referrerPolicy: "no-referrer",
@@ -79,7 +99,22 @@ export async function cachedImage(
     return blob;
   } finally {
     clearTimeout(timeout);
-    signal.removeEventListener("abort", abort);
+
     release();
   }
+}
+
+/** Shared work survives card unmounts and is saved for the next visit. */
+export function cachedImage(
+  url: string,
+  signal: AbortSignal,
+  maxBytes: number,
+) {
+  let request = inflight.get(url);
+  if (!request) {
+    request = loadImage(url, signal, maxBytes);
+    inflight.set(url, request);
+    void request.finally(() => inflight.delete(url)).catch(() => {});
+  }
+  return request;
 }

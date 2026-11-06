@@ -89,3 +89,27 @@ test("callback tardio de uma busca expirada não libera outra busca em andamento
     vi.useRealTimers();
   }
 });
+
+test("legenda ativada não usa modo silencioso que suprime texto na Samsung", () => {
+  const setSilentSubtitle = vi.fn(),
+    onSubtitle = vi.fn();
+  vi.stubGlobal("window", { webapis: { avplay: { setSilentSubtitle } } });
+  try {
+    const adapter = new SamsungAvPlayAdapter({
+      initialBuffer: 0,
+      resumeBuffer: 0,
+      live: false,
+      onStatus() {},
+      onEnd() {},
+      onError() {},
+      onSubtitle,
+    });
+    adapter.subtitle(true);
+    expect(setSilentSubtitle).toHaveBeenLastCalledWith(false);
+    adapter.subtitle(false);
+    expect(setSilentSubtitle).toHaveBeenLastCalledWith(true);
+    expect(onSubtitle).toHaveBeenLastCalledWith("", 0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

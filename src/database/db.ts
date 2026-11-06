@@ -65,6 +65,7 @@ const hasPersonal = (m: Media) =>
     m.position ||
     m.watched ||
     m.customized ||
+    m.artworkChecked ||
     m.metadataChecked
   );
 async function mediaBatches(visit: (batch: Media[]) => void) {
@@ -110,14 +111,17 @@ export async function loadCatalog(
               duration: base.duration || personal.duration,
               url: base.url || personal.url,
               metadataChecked: personal.metadataChecked,
+              artworkChecked: personal.artworkChecked,
               metadataSource: personal.metadataSource,
               trailer: personal.trailer || base.trailer,
               image:
-                personal.metadataSource === "provider"
+                personal.metadataSource === "provider" ||
+                personal.artworkChecked
                   ? personal.image || base.image
                   : base.image || personal.image,
               description:
-                personal.metadataSource === "provider"
+                personal.metadataSource === "provider" ||
+                personal.artworkChecked
                   ? personal.description || base.description
                   : base.description || personal.description,
               year: base.year || personal.year,

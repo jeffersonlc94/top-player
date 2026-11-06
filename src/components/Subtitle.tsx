@@ -1,6 +1,7 @@
 import type { SubtitleStyle } from "../models";
 export function plainSubtitle(text: string) {
   return text
+    .replace(/\u0000/g, "")
     .replace(/<br\s*\/?\s*>/gi, "\n")
     .replace(/<[^>]*>/g, "")
     .replace(/\{\\[^}]*\}/g, "")

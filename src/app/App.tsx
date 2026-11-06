@@ -1,3 +1,5 @@
+import { useCatalogArtwork } from "../services/catalogArtwork";
+import { useArtworkCache } from "../services/artworkCache";
 import { Icon } from "../components/Icon";
 import { HomeHero } from "../components/HomeHero";
 import { useShallow } from "zustand/react/shallow";
@@ -31,6 +33,7 @@ export function App() {
     items,
     sources,
     settings,
+    settingsReady,
     configure,
     load,
     refresh,
@@ -43,6 +46,7 @@ export function App() {
       items: s.items,
       sources: s.sources,
       settings: s.settings,
+      settingsReady: s.settingsReady,
       configure: s.configure,
       load: s.load,
       refresh: s.refresh,
@@ -64,6 +68,8 @@ export function App() {
     [exit, setExit] = useState(false),
     [notice, setNotice] = useState(""),
     [loaded, setLoaded] = useState(false);
+  useArtworkCache(!!playing);
+  useCatalogArtwork(loaded && !catalogLoading && !busy && !playing);
   const previous = useRef<HTMLElement | null>(null),
     liveRows = useRef<Media[]>([]),
     previousChannel = useRef<Media | null>(null),
@@ -126,6 +132,7 @@ export function App() {
           });
         }
       } catch {
+        useStore.setState({ settingsReady: true });
         setNotice(
           "Não foi possível abrir a biblioteca local. Reinicie o aplicativo.",
         );
@@ -135,9 +142,11 @@ export function App() {
   }, []);
   useEffect(() => startManagement(), []);
   useEffect(() => {
+    if (!settingsReady) return;
+    document.documentElement.dataset.appearanceReady = "true";
     document.documentElement.style.setProperty("--accent", settings.accent);
     document.documentElement.dataset.theme = settings.theme;
-  }, [settings.accent, settings.theme]);
+  }, [settings.accent, settings.theme, settingsReady]);
   useEffect(() => {
     navRef.current?.querySelector<HTMLElement>("button")?.focus();
     const t = setInterval(() => {

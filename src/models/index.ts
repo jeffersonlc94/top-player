@@ -13,6 +13,7 @@ export interface Media {
   duration?: number;
   tvgId?: string;
   metadataChecked?: number;
+  artworkChecked?: number;
   metadataSource?: "provider" | "tmdb";
   trailer?: string;
   series?: string;

@@ -30,7 +30,30 @@ export function nextFocus(
   });
   return best;
 }
+let enterDown = false;
 export function installRemote(back: () => void) {
+  const activate = (e: KeyboardEvent) => {
+    if (e.key !== "Enter") return;
+    const el = e.target as HTMLElement;
+    if (!el?.matches('button,input[type="checkbox"]')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === "keyup") {
+      enterDown = false;
+      return;
+    }
+    if (enterDown || e.repeat) return;
+    enterDown = true;
+    el.click();
+  };
+  const release = (e: KeyboardEvent) => {
+    if (e.key === "Enter") {
+      activate(e);
+      enterDown = false;
+    }
+  };
+  document.addEventListener("keydown", activate, true);
+  document.addEventListener("keyup", release, true);
   const handler = (e: KeyboardEvent) => {
     if (e.key === "Escape" || e.keyCode === 10009) {
       e.preventDefault();
@@ -78,5 +101,9 @@ export function installRemote(back: () => void) {
         input?.registerKey(key);
       } catch {}
   } catch {}
-  return () => document.removeEventListener("keydown", handler);
+  return () => {
+    document.removeEventListener("keydown", handler);
+    document.removeEventListener("keydown", activate, true);
+    document.removeEventListener("keyup", release, true);
+  };
 }

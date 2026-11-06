@@ -21,7 +21,7 @@ export function PosterImage({ url }: { url: string }) {
         void cachedImage(
           url,
           controller.signal,
-          Math.min(cacheMB * 0.25, 16) * 1048576,
+          Math.min(cacheMB * 0.25, 8) * 1048576,
         )
           .then((blob) => {
             if (!controller.signal.aborted) {

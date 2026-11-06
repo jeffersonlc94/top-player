@@ -41,7 +41,9 @@ export function SettingsScreen({
     managerStatus,
     vpnProfile,
   } = useStore();
-  const [tab, setTab] = useState(initialTab),
+  const [tab, setTab] = useState<string | null>(
+      initialTab === "Geral" ? null : initialTab,
+    ),
     [notice, setNotice] = useState(""),
     [estimate, setEstimate] = useState(""),
     [epgSource, setEpgSource] = useState("");
@@ -59,6 +61,25 @@ export function SettingsScreen({
         ?.focus(),
     );
   }, []);
+  useEffect(() => {
+    const back = (e: Event) => {
+      if (!tab) return;
+      e.preventDefault();
+      const name = tab;
+      setTab(null);
+      requestAnimationFrame(() =>
+        [
+          ...(screen.current?.querySelectorAll<HTMLButtonElement>(
+            ".settings-tabs button",
+          ) || []),
+        ]
+          .find((b) => b.textContent === name)
+          ?.focus(),
+      );
+    };
+    document.addEventListener("top-player:back", back);
+    return () => document.removeEventListener("top-player:back", back);
+  }, [tab]);
   useEffect(() => {
     if (tab !== "Player") return;
     let stopped = false;
@@ -117,6 +138,15 @@ export function SettingsScreen({
           ))}
         </nav>
         <div className="settings-content">
+          {!tab && (
+            <section className="settings-welcome">
+              <h2>Escolha uma opção</h2>
+              <p>
+                Use as setas para navegar e OK para abrir. Voltar fecha primeiro
+                a opção aberta.
+              </p>
+            </section>
+          )}
           {tab === "Geral" && (
             <section>
               <h2>Preferências gerais</h2>
@@ -721,6 +751,12 @@ export function SettingsScreen({
             <section>
               <h2>Armazenamento e cache</h2>
               <p>
+                As capas ficam salvas sem expiração automática. Com o painel
+                local conectado, o PC baixa as capas em segundo plano e mantém
+                até 2 GB. As transferências pausam durante a reprodução. A TV
+                mantém um cache menor para respeitar seu limite de espaço.
+              </p>
+              <p>
                 O catálogo é compactado. O limite abaixo não aumenta a quota que
                 o sistema concede à TV.
               </p>
@@ -795,7 +831,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.6.0</h2>
+              <h2>TOP PLAYER 1.7.0</h2>
               <button
                 onClick={() => setNotice(JSON.stringify(performanceSummary()))}
               >
