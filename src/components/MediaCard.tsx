@@ -10,6 +10,8 @@ export const MediaCard = memo(function MediaCard({
 }) {
   return (
     <button
+      data-media-id={item.id}
+      title={item.title}
       className={`card ${item.kind === "live" ? "channel" : ""}`}
       onClick={() => onSelect(item)}
     >

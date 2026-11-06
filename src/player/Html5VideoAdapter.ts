@@ -56,11 +56,21 @@ export class Html5VideoAdapter implements PlayerAdapter {
       : 0;
   }
   tracks() {
-    return Array.from(this.video.textTracks).map((t, i) => ({
-      type: "TEXT",
-      index: i,
-      language: t.language,
-    }));
+    const audio = Array.from((this.video as any).audioTracks || []) as any[];
+    return [
+      ...audio.map((t, i) => ({
+        type: "AUDIO",
+        index: i,
+        language: t.language,
+        label: t.label,
+      })),
+      ...Array.from(this.video.textTracks).map((t, i) => ({
+        type: "TEXT",
+        index: i,
+        language: t.language,
+        label: t.label,
+      })),
+    ];
   }
   private bindSubtitles() {
     this.cueHandlers.forEach((f) => f());
@@ -83,6 +93,12 @@ export class Html5VideoAdapter implements PlayerAdapter {
     this.subtitle(this.enabled);
   }
   selectTrack(type: string, index: number) {
+    if (type === "AUDIO") {
+      Array.from((this.video as any).audioTracks || []).forEach(
+        (t: any, i) => (t.enabled = i === index),
+      );
+      return;
+    }
     if (type === "TEXT") {
       this.selected = index;
       this.subtitle(true);

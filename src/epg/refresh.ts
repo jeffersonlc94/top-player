@@ -24,5 +24,6 @@ export async function importEpg(source: Source) {
     .where("end")
     .below(Date.now() - 86400000)
     .delete();
+  await db.sources.update(source.id, { epgUpdated: Date.now() });
   return rows.length;
 }

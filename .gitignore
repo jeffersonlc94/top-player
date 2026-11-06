@@ -14,3 +14,5 @@ playwright-report/
 *.pri
 *.csr
 *.crt
+
+.codex-remote-attachments/

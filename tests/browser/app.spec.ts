@@ -104,7 +104,8 @@ test("importa M3U e XMLTV, mostra guia e agrupa episódios", async ({
     .fill("https://media.example/epg.xml");
   await page.getByRole("button", { name: "Salvar e importar" }).click();
   await expect(page.getByText("3 itens importados")).toBeVisible();
-  await page.getByRole("button", { name: "◉ TV ao Vivo" }).click();
+  await page.getByRole("button", { name: "◉ TV ao Vivo", exact: true }).click();
+  await page.getByRole("button", { name: /Todos os canais/ }).click();
   await page.getByRole("button", { name: "Abrir guia de programação" }).click();
   await expect(
     page.getByRole("heading", { name: "Guia de programação" }),
@@ -198,8 +199,14 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
           return 600000;
         },
         getTotalTrackInfo() {
-          return [];
+          return [
+            { type: "VIDEO", index: 0 },
+            { type: "AUDIO", index: 1, extra_info: '{"language":"pt-BR"}' },
+            { type: "AUDIO", index: 2, extra_info: '{"language":"pt-PT"}' },
+            { type: "TEXT", index: 3, extra_info: '{"track_lang":"eng"}' },
+          ];
         },
+        setSelectTrack() {},
         setSilentSubtitle() {},
       },
     };
@@ -245,6 +252,7 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
     await useStore.getState().load();
   });
   await page.getByRole("button", { name: "◉ TV ao Vivo", exact: true }).click();
+  await page.getByRole("button", { name: /Todos os canais/ }).click();
   await page.getByRole("button", { name: /1 ◉ Canal de teste/ }).click();
   await expect(page.locator(".player-preview")).toBeVisible();
   await page.getByRole("button", { name: "⛶ Tela cheia", exact: true }).click();
@@ -259,6 +267,20 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   await expect
     .poll(() => page.evaluate(() => (window as any).playerProbe.seeks))
     .toEqual([45000]);
+  await page.getByRole("button", { name: "⚙ Áudio e legendas" }).click();
+  await expect(
+    page.getByRole("button", { name: "Português (Brasil)", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Português (Portugal)", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Português (Portugal)", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.getByRole("button", { name: "Inglês", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Concluir", exact: true }).click();
   await page.getByRole("button", { name: "← Fechar", exact: true }).click();
   await page
     .getByRole("button", { name: "Assistir do início", exact: true })
@@ -266,4 +288,133 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   expect(await page.evaluate(() => (window as any).playerProbe.seeks)).toEqual([
     45000,
   ]);
+});
+
+test("categorias recolhem, seis capas, foco e posição são restaurados", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "layout",
+      name: "Layout",
+      type: "direct",
+      kind: "movie",
+      url: "https://media.example/movie.mp4",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+    });
+    await db.media.bulkPut(
+      Array.from({ length: 75 }, (_, i) => ({
+        id: "film-" + i,
+        sourceId: "layout",
+        externalId: String(i),
+        title: "Filme de teste " + String(i).padStart(2, "0"),
+        kind: "movie",
+        category: i < 72 ? "Aventura" : "Drama",
+        url: "https://media.example/movie.mp4",
+        added: 100 - i,
+      })),
+    );
+    await useStore.getState().load();
+  });
+  await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
+  await expect(page.locator(".catalog-categories")).toBeVisible();
+  await page.getByRole("button", { name: "Aventura 72", exact: true }).click();
+  await expect(page.locator(".catalog-categories")).toHaveCount(0);
+  expect(
+    await page
+      .locator(".cards")
+      .evaluate(
+        (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
+      ),
+  ).toBe(6);
+  await expect(page.locator(".compact-search")).toHaveCount(0);
+  await page.getByRole("button", { name: "Próxima →", exact: true }).click();
+  const first = page.locator(".card").first();
+  await expect(first).toBeFocused();
+  const label = await first.getAttribute("data-media-id");
+  await page.getByRole("button", { name: "⌂ Início", exact: true }).click();
+  await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
+  await expect(page.getByText("Página 2 de 2", { exact: true })).toBeVisible();
+  await expect(page.locator(".card").first()).toHaveAttribute(
+    "data-media-id",
+    label!,
+  );
+  await expect(page.locator(".card").first()).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator(".catalog-categories")).toBeVisible();
+  await page.getByRole("button", { name: "Aventura 72", exact: true }).click();
+  await page.screenshot({
+    path: "docs/screenshots/filmes.png",
+    fullPage: true,
+  });
+});
+
+test("detalhes M3U consultam metadados da fonte por correspondência única", async ({
+  page,
+}) => {
+  await page.route("https://media.example/player_api.php?*", (route) => {
+    const action = new URL(route.request().url()).searchParams.get("action");
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(
+        action === "get_vod_streams"
+          ? [{ stream_id: 42, name: "Filme de teste", year: "2020" }]
+          : {
+              info: {
+                plot: "Sinopse fornecida pela fonte de teste.",
+                year: "2020",
+                genre: "Aventura",
+                duration_secs: 5400,
+              },
+            },
+      ),
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "meta",
+      name: "Fonte teste",
+      type: "m3u",
+      kind: "live",
+      url: "https://media.example/get.php",
+      username: "demo",
+      password: "synthetic",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+      updated: Date.now(),
+    });
+    await db.media.put({
+      id: "meta-film",
+      sourceId: "meta",
+      externalId: "url",
+      title: "Filme de teste (2020)",
+      kind: "movie",
+      category: "FILMES: Aventura",
+      url: "https://media.example/film.mp4",
+      added: 1,
+    });
+    await useStore.getState().load();
+  });
+  await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
+  await page.locator(".card").first().click();
+  await expect(
+    page.getByText("Sinopse fornecida pela fonte de teste.", { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
+  await page.locator(".card").first().click();
+  await expect(
+    page.getByText("Sinopse fornecida pela fonte de teste.", { exact: true }),
+  ).toBeVisible();
 });

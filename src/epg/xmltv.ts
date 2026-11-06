@@ -31,6 +31,14 @@ export async function parseXMLTV(xml: string, sourceId: string) {
           ? (v?.["#text"] ?? "")
           : (v ?? ""),
     );
+  const names = new Map<string, string[]>();
+  for (const channel of xml.matchAll(/<channel\b[^>]*>[\s\S]*?<\/channel>/g)) {
+    const c = parser.parse(channel[0]).channel;
+    const labels = Array.isArray(c["display-name"])
+      ? c["display-name"]
+      : [c["display-name"]];
+    names.set(String(c["@id"]), labels.map(label).filter(Boolean));
+  }
   while ((match = pattern.exec(xml))) {
     const p = parser.parse(match[0]).programme;
     const start = xmltvTime(p["@start"] || ""),
@@ -40,6 +48,7 @@ export async function parseXMLTV(xml: string, sourceId: string) {
         id: sourceId + ":" + p["@channel"] + ":" + start,
         sourceId,
         channel: p["@channel"],
+        channelNames: names.get(String(p["@channel"])),
         title: label(p.title) || "Sem título",
         description: label(p.desc),
         start,

@@ -1,3 +1,4 @@
+import { normalizeTracks, preferredTrack, type Track } from "../player/tracks";
 import { useEffect, useRef, useState } from "react";
 import type { Media } from "../models";
 import { useStore } from "../app/store";
@@ -28,7 +29,9 @@ export function Player({
     host = useRef<HTMLDivElement>(null),
     adapter = useRef<PlayerAdapter | null>(null);
   const [status, setStatus] = useState("Conectando…"),
-    [tracks, setTracks] = useState<any[]>([]),
+    [tracks, setTracks] = useState<Track[]>([]),
+    [trackMenu, setTrackMenu] = useState(false),
+    [selectedTracks, setSelectedTracks] = useState<Record<string, number>>({}),
     [position, setPosition] = useState(0),
     [duration, setDuration] = useState(0),
     [caption, setCaption] = useState(""),
@@ -210,7 +213,23 @@ export function Player({
         if (cancelled) return;
         updateRect();
         adapter.current.subtitle(captionRef.current.enabled);
-        setTracks(adapter.current.tracks());
+        const available = normalizeTracks(adapter.current.tracks());
+        setTracks(available);
+        for (const type of ["AUDIO", "TEXT"] as const) {
+          const target = preferredTrack(
+            available,
+            type,
+            type === "AUDIO"
+              ? useStore.getState().settings.audioLanguage
+              : useStore.getState().settings.subtitleLanguage,
+          );
+          if (target && (type === "AUDIO" || captionRef.current.enabled))
+            try {
+              adapter.current.selectTrack(type, target.index);
+              setSelectedTracks((prev) => ({ ...prev, [type]: target.index }));
+            } catch {}
+        }
+
         setStatus("Reproduzindo");
         if (item.kind === "live") void patch(item, { lastWatched: Date.now() });
       } catch (error) {
@@ -276,7 +295,7 @@ export function Player({
     if (!settings.subtitles.enabled) setCaption("");
   }, [settings.subtitles.enabled]);
   useEffect(() => {
-    if (preview) {
+    if (preview || trackMenu) {
       setControls(true);
       return;
     }
@@ -300,7 +319,7 @@ export function Player({
       document.removeEventListener("keydown", show);
       document.removeEventListener("mousemove", show);
     };
-  }, [preview, item.id]);
+  }, [preview, item.id, trackMenu]);
   const seek = (delta: number) =>
     adapter.current?.seek((adapter.current?.position() || 0) + delta);
   return (
@@ -323,6 +342,89 @@ export function Player({
       <object type="application/avplayer" className="av-object" />
       <video ref={video} playsInline />
       <Subtitle text={caption} style={settings.subtitles} preview={preview} />
+      {trackMenu && !preview && (
+        <section
+          className="track-panel surface"
+          aria-label="Opções de reprodução"
+          onKeyDown={(e) => {
+            if (e.key === "Escape" || e.keyCode === 10009) {
+              e.preventDefault();
+              e.stopPropagation();
+              setTrackMenu(false);
+              host.current
+                ?.querySelector<HTMLElement>("[aria-expanded]")
+                ?.focus();
+            }
+          }}
+        >
+          <h2>Áudio e legendas</h2>
+          <button onClick={() => setTrackMenu(false)}>Concluir</button>
+          {(["AUDIO", "TEXT"] as const).map((type) => {
+            const rows = tracks.filter((t) => t.type === type);
+            return (
+              rows.length > 0 && (
+                <div key={type}>
+                  <h3>{type === "AUDIO" ? "Áudio" : "Legendas"}</h3>
+                  {type === "TEXT" && (
+                    <button
+                      aria-pressed={!settings.subtitles.enabled}
+                      onClick={() =>
+                        void useStore.getState().configure({
+                          ...useStore.getState().settings,
+                          subtitles: {
+                            ...settings.subtitles,
+                            enabled: false,
+                          },
+                        })
+                      }
+                    >
+                      Desativadas
+                    </button>
+                  )}
+                  {rows.map((t) => (
+                    <button
+                      key={t.index}
+                      aria-pressed={
+                        selectedTracks[type] === t.index &&
+                        (type === "AUDIO" || settings.subtitles.enabled)
+                      }
+                      onClick={() => {
+                        try {
+                          adapter.current?.selectTrack(type, t.index);
+                          setSelectedTracks((prev) => ({
+                            ...prev,
+                            [type]: t.index,
+                          }));
+                          const current = useStore.getState().settings;
+                          void useStore.getState().configure({
+                            ...current,
+                            ...(type === "AUDIO"
+                              ? { audioLanguage: t.language }
+                              : {
+                                  subtitleLanguage: t.language,
+                                  subtitles: {
+                                    ...current.subtitles,
+                                    enabled: true,
+                                  },
+                                }),
+                          });
+                        } catch {
+                          setStatus("Faixa indisponível neste formato");
+                        }
+                      }}
+                    >
+                      {t.label}
+                      {t.codec ? (
+                        <small> · {t.codec.replace("audio/", "")}</small>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+              )
+            );
+          })}
+        </section>
+      )}
       <div className="player-controls">
         <span className="eyebrow">
           {item.kind === "live"
@@ -378,40 +480,24 @@ export function Player({
                   <button onClick={() => seek(30000)}>+30 s</button>
                 </>
               )}
-              <button
-                onClick={() => {
-                  const visible = !captionRef.current.enabled;
-                  void useStore
-                    .getState()
-                    .configure({
-                      ...settings,
-                      subtitles: { ...settings.subtitles, enabled: visible },
-                    });
-                }}
-              >
-                {settings.subtitles.enabled
-                  ? "Ocultar legendas"
-                  : "Mostrar legendas"}
-              </button>
-              {tracks.map((t, i) => (
+              {tracks.length > 0 && (
                 <button
-                  key={i}
+                  aria-expanded={trackMenu}
                   onClick={() => {
-                    try {
-                      adapter.current?.selectTrack(t.type, t.index);
-                    } catch {
-                      setStatus("Faixa indisponível");
-                    }
+                    setTrackMenu((v) => !v);
+                    requestAnimationFrame(() =>
+                      host.current
+                        ?.querySelector<HTMLElement>(".track-panel button")
+                        ?.focus(),
+                    );
                   }}
                 >
-                  {t.type === "AUDIO"
-                    ? "Áudio"
-                    : t.type === "TEXT"
-                      ? "Legenda"
-                      : t.type}{" "}
-                  {t.index + 1}
+                  ⚙ Áudio e legendas
                 </button>
-              ))}
+              )}
+              {item.kind === "series" && item.episode && (
+                <button onClick={onNext}>Próximo episódio →</button>
+              )}
             </>
           )}
         </div>

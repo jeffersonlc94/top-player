@@ -105,6 +105,7 @@ export const useStore = create<State>((set, get) => ({
     try {
       const count = await importEpg(source);
       set({
+        sources: await db.sources.toArray(),
         epg: await db.epg.toArray(),
         message: `${count} programas de EPG importados`,
       });

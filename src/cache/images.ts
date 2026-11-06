@@ -31,7 +31,7 @@ export async function cachedImage(
   )
     throw Error();
   const cached = await db.images.get(url);
-  if (cached) {
+  if (cached && cached.fetched && Date.now() - cached.fetched < 7 * 86400000) {
     await db.images.update(url, { touched: Date.now() });
     return cached.blob;
   }
@@ -54,7 +54,13 @@ export async function cachedImage(
       throw Error();
     const blob = await response.blob();
     if (blob.size > 4 * 1024 * 1024) throw Error();
-    await db.images.put({ url, blob, size: blob.size, touched: Date.now() });
+    await db.images.put({
+      url,
+      blob,
+      size: blob.size,
+      touched: Date.now(),
+      fetched: Date.now(),
+    });
     await pruneImages(maxBytes);
     return blob;
   } finally {

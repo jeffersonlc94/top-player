@@ -1,9 +1,15 @@
-import { Guide } from "../components/Guide";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Media, Programme } from "../models";
 import { categoriesFor } from "../models/catalog";
 import { PosterImage } from "../components/PosterImage";
-import { nowNext } from "../epg/xmltv";
+import { Guide } from "../components/Guide";
+import { epgIndex, channelProgrammes, currentNext } from "../epg/association";
+import { useStore } from "../app/store";
+const clock = (time: number) =>
+  new Date(time).toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 export function LiveTV({
   items,
   epg,
@@ -12,6 +18,7 @@ export function LiveTV({
   onFullscreen,
   onRows,
   onFavorite,
+  onDetails,
 }: {
   items: Media[];
   epg: Programme[];
@@ -20,18 +27,29 @@ export function LiveTV({
   onFullscreen: () => void;
   onRows: (rows: Media[]) => void;
   onFavorite: (m: Media) => void;
+  onDetails?: (m: Media) => void;
 }) {
-  const [guideVisible, setGuideVisible] = useState(false);
-  const [category, setCategory] = useState("Todas"),
-    [query, setQuery] = useState(""),
-    [page, setPage] = useState(0),
-    [categoryPage, setCategoryPage] = useState(0),
-    [selected, setSelected] = useState<Media>();
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30000);
-    return () => clearInterval(t);
+  const saved = useMemo(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem("live-navigation") || "{}");
+    } catch {
+      return {};
+    }
   }, []);
+  const [categoriesOpen, setCategoriesOpen] = useState(
+      saved.categoriesOpen !== false,
+    ),
+    [category, setCategory] = useState<string>(saved.category || "Todas"),
+    [query, setQuery] = useState<string>(saved.query || ""),
+    [page, setPage] = useState<number>(saved.page || 0),
+    [categoryPage, setCategoryPage] = useState<number>(saved.categoryPage || 0),
+    [selectedId, setSelectedId] = useState<string>(saved.selectedId || ""),
+    [guideVisible, setGuideVisible] = useState(false),
+    [day, setDay] = useState(""),
+    [now, setNow] = useState(Date.now());
+  const root = useRef<HTMLDivElement>(null);
+  const shift = useStore((s) => s.settings.epgShift);
+  const index = useMemo(() => epgIndex(epg, shift), [epg, shift]);
   const categories = useMemo(() => categoriesFor(items, "live"), [items]);
   const channels = useMemo(
     () =>
@@ -49,147 +67,248 @@ export function LiveTV({
     [items, category, query],
   );
   useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    onRows(channels);
+  }, [channels]);
+  useEffect(() => {
+    sessionStorage.setItem(
+      "live-navigation",
+      JSON.stringify({
+        categoriesOpen,
+        category,
+        query,
+        page,
+        categoryPage,
+        selectedId,
+      }),
+    );
+  }, [categoriesOpen, category, query, page, categoryPage, selectedId]);
+  const openCategories = () => {
+    setCategoriesOpen(true);
+    requestAnimationFrame(() =>
+      root.current
+        ?.querySelector<HTMLElement>('.live-categories [aria-pressed="true"]')
+        ?.focus(),
+    );
+  };
+  useEffect(() => {
+    const back = (e: Event) => {
+      if (!categoriesOpen) {
+        e.preventDefault();
+        openCategories();
+      }
+    };
+    document.addEventListener("top-player:back", back);
+    return () => document.removeEventListener("top-player:back", back);
+  }, [categoriesOpen]);
+  useEffect(() => {
+    requestAnimationFrame(() => {
+      if (categoriesOpen)
+        root.current
+          ?.querySelector<HTMLElement>('.live-categories [aria-pressed="true"]')
+          ?.focus();
+      else {
+        const selected = Array.from(
+          root.current?.querySelectorAll<HTMLElement>(".live-channel") || [],
+        ).find((b) => b.dataset.mediaId === selectedId);
+        (
+          selected || root.current?.querySelector<HTMLElement>(".live-channel")
+        )?.focus();
+      }
+    });
+  }, []);
+  const choose = (value: string) => {
+    setCategory(value);
     setPage(0);
-  }, [category, query]);
-  useEffect(() => onRows(channels), [channels]);
-  const current = items.find((m) => m.id === playingId) || selected;
-  const guide = current
-    ? nowNext(
-        epg.filter((p) => p.sourceId === current.sourceId),
-        current.tvgId || "",
-        now,
-      )
-    : ({} as ReturnType<typeof nowNext>);
+    setCategoriesOpen(false);
+    requestAnimationFrame(() =>
+      root.current?.querySelector<HTMLElement>(".live-channel")?.focus(),
+    );
+  };
+  const current =
+      items.find((m) => m.id === playingId) ||
+      items.find((m) => m.id === selectedId),
+    programmes = useMemo(
+      () => (current ? channelProgrammes(index, current) : []),
+      [index, current],
+    );
+  const guide = currentNext(programmes, now);
+  const dates = [
+    ...new Set(
+      programmes
+        .filter((p) => p.end > now - 86400000)
+        .map((p) => new Date(p.start).toLocaleDateString("sv-SE")),
+    ),
+  ]
+    .sort()
+    .slice(0, 7);
+  const activeDay = dates.includes(day)
+    ? day
+    : dates.find((d) => d === new Date(now).toLocaleDateString("sv-SE")) ||
+      dates[0];
+  const rows = programmes.filter(
+    (p) => new Date(p.start).toLocaleDateString("sv-SE") === activeDay,
+  );
   return (
     <>
-      <div className="live-screen">
-        <div className="live-categories surface">
-          <h2>Categorias</h2>
-          <button
-            aria-pressed={category === "Todas"}
-            onClick={() => setCategory("Todas")}
-          >
-            Todos os canais{" "}
-            <b>{items.filter((m) => m.kind === "live").length}</b>
-          </button>
-          <button
-            aria-pressed={category === "★ Favoritos"}
-            onClick={() => setCategory("★ Favoritos")}
-          >
-            ★ Favoritos{" "}
-            <b>{items.filter((m) => m.kind === "live" && m.favorite).length}</b>
-          </button>
-          <div className="live-scroll">
-            {categories
-              .slice(categoryPage * 40, (categoryPage + 1) * 40)
-              .map(([name, count]) => (
-                <button
-                  key={name}
-                  aria-pressed={category === name}
-                  onClick={() => setCategory(name)}
-                >
-                  <span>{name}</span>
-                  <b>{count}</b>
+      <div
+        ref={root}
+        className={`live-screen live-two-stage ${categoriesOpen ? "live-step-categories" : "live-step-channels"}`}
+      >
+        <div className="live-left surface">
+          {categoriesOpen ? (
+            <div className="live-categories">
+              <h1>Categorias</h1>
+              <button
+                aria-pressed={category === "Todas"}
+                onClick={() => choose("Todas")}
+              >
+                Todos os canais <b>{items.length}</b>
+              </button>
+              <button
+                aria-pressed={category === "★ Favoritos"}
+                onClick={() => choose("★ Favoritos")}
+              >
+                ★ Favoritos <b>{items.filter((m) => m.favorite).length}</b>
+              </button>
+              <div className="live-scroll">
+                {categories
+                  .slice(categoryPage * 40, (categoryPage + 1) * 40)
+                  .map(([name, count]) => (
+                    <button
+                      key={name}
+                      aria-pressed={category === name}
+                      onClick={() => choose(name)}
+                    >
+                      <span>{name}</span>
+                      <b>{count}</b>
+                    </button>
+                  ))}
+              </div>
+              {categories.length > 40 && (
+                <div className="actions">
+                  <button
+                    aria-label="Categorias anteriores"
+                    disabled={!categoryPage}
+                    onClick={() => setCategoryPage((p) => p - 1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    aria-label="Próximas categorias"
+                    disabled={(categoryPage + 1) * 40 >= categories.length}
+                    onClick={() => setCategoryPage((p) => p + 1)}
+                  >
+                    ↓
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="live-channels">
+              <div className="live-list-heading">
+                <button onClick={openCategories}>☷ Categorias</button>
+                <h1>{category === "Todas" ? "Todos os canais" : category}</h1>
+                <b>{channels.length}</b>
+              </div>
+              <input
+                aria-label="Pesquisar canais"
+                placeholder="Pesquisar canais…"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(0);
+                }}
+              />
+              <div className="live-scroll">
+                {channels.slice(page * 30, (page + 1) * 30).map((m, i) => {
+                  const p = currentNext(
+                    channelProgrammes(index, m),
+                    now,
+                  ).current;
+                  return (
+                    <button
+                      key={m.id}
+                      data-media-id={m.id}
+                      className={`live-channel ${playingId === m.id ? "is-playing" : ""}`}
+                      onFocus={() => setSelectedId(m.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowLeft") {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          openCategories();
+                        }
+                      }}
+                      onClick={() => {
+                        setSelectedId(m.id);
+                        if (playingId === m.id) onFullscreen();
+                        else onPreview(m);
+                      }}
+                    >
+                      <span className="channel-number">
+                        {page * 30 + i + 1}
+                      </span>
+                      <span className="channel-logo">
+                        {m.image ? (
+                          <PosterImage url={m.image} />
+                        ) : (
+                          <span>◉</span>
+                        )}
+                      </span>
+                      <span>
+                        <strong>{m.title}</strong>
+                        <small>{p?.title || "Programação indisponível"}</small>
+                      </span>
+                      {m.favorite && <span>★</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="actions live-pages">
+                <button disabled={!page} onClick={() => setPage((p) => p - 1)}>
+                  ↑ Anteriores
                 </button>
-              ))}
-          </div>
-          {categories.length > 40 && (
-            <div className="actions">
-              <button
-                aria-label="Categorias anteriores"
-                disabled={!categoryPage}
-                onClick={() => setCategoryPage((p) => p - 1)}
-              >
-                ↑
-              </button>
-              <button
-                aria-label="Próximas categorias"
-                disabled={(categoryPage + 1) * 40 >= categories.length}
-                onClick={() => setCategoryPage((p) => p + 1)}
-              >
-                ↓
-              </button>
+                <span>
+                  {page + 1}/{Math.max(1, Math.ceil(channels.length / 30))}
+                </span>
+                <button
+                  disabled={(page + 1) * 30 >= channels.length}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Próximos ↓
+                </button>
+              </div>
             </div>
           )}
-        </div>
-        <div className="live-channels surface">
-          <h2>{category}</h2>
-          <input
-            aria-label="Pesquisar canais"
-            placeholder="Pesquisar canais…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <div className="live-scroll">
-            {channels.slice(page * 30, (page + 1) * 30).map((m, i) => {
-              const p = nowNext(
-                epg.filter((p) => p.sourceId === m.sourceId),
-                m.tvgId || "",
-                now,
-              ).current;
-              return (
-                <button
-                  key={m.id}
-                  className={`live-channel ${playingId === m.id ? "is-playing" : ""}`}
-                  onFocus={() => setSelected(m)}
-                  onClick={() => {
-                    setSelected(m);
-                    if (playingId === m.id) onFullscreen();
-                    else onPreview(m);
-                  }}
-                >
-                  <span className="channel-number">{page * 30 + i + 1}</span>
-                  <span className="channel-logo">
-                    {m.image ? <PosterImage url={m.image} /> : <span>◉</span>}
-                  </span>
-                  <span>
-                    <strong>{m.title}</strong>
-                    <small>{p?.title || "Programação indisponível"}</small>
-                  </span>
-                  {m.favorite && <span>★</span>}
-                </button>
-              );
-            })}
-          </div>
-          <div className="actions live-pages">
-            <button disabled={!page} onClick={() => setPage((p) => p - 1)}>
-              ↑ Anteriores
-            </button>
-            <span>
-              {page + 1}/{Math.max(1, Math.ceil(channels.length / 30))}
-            </span>
-            <button
-              disabled={(page + 1) * 30 >= channels.length}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Próximos ↓
-            </button>
-          </div>
         </div>
         <div className="live-right">
           <div id="live-preview-slot" className="live-preview-slot">
             {!playingId && (
               <div className="preview-empty">
                 <span>▶</span>
-                <h2>Sua TV ao vivo</h2>
-                <p>Escolha um canal e pressione OK para iniciar a prévia.</p>
+                <h2>TV ao vivo</h2>
+                <p>Escolha uma categoria e um canal para iniciar a prévia.</p>
               </div>
             )}
           </div>
           <div className="live-program surface">
             <div className="actions">
-              <h2>{current?.title || "Selecione um canal"}</h2>
+              <h2>{current?.title || "Seu guia de programação"}</h2>
               {current && (
                 <button onClick={() => onFavorite(current)}>
                   {current.favorite ? "★ Favorito" : "☆ Favoritar"}
                 </button>
               )}
+              <button onClick={() => setGuideVisible((v) => !v)}>
+                {guideVisible ? "Ocultar guia" : "Abrir guia de programação"}
+              </button>
             </div>
-            <button onClick={() => setGuideVisible((v) => !v)}>
-              {guideVisible ? "Ocultar guia" : "Abrir guia de programação"}
-            </button>
             <p className="remote-hint">
-              OK: prévia · OK novamente: tela cheia · Voltar: retorna aos canais
+              OK: prévia · OK novamente: tela cheia · Voltar: canais /
+              categorias
             </p>
             <h3>
               Agora · {guide.current?.title || "Programação indisponível"}
@@ -200,34 +319,52 @@ export function LiveTV({
                   max={guide.current.end - guide.current.start}
                   value={now - guide.current.start}
                 />
-                <p>
-                  {new Date(guide.current.start).toLocaleTimeString("pt-BR", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}{" "}
-                  —{" "}
-                  {new Date(guide.current.end).toLocaleTimeString("pt-BR", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </p>
+                <small>
+                  {clock(guide.current.start)} — {clock(guide.current.end)}
+                </small>
               </>
             )}
-            <p>A seguir · {guide.next?.title || "Programação indisponível"}</p>
-            {current && (
-              <button
-                className="primary"
-                onClick={() => {
-                  if (current.id === playingId) onFullscreen();
-                  else onPreview(current);
-                }}
-              >
-                ▶{" "}
-                {current.id === playingId
-                  ? "Abrir tela cheia"
-                  : "Reproduzir canal"}
+            <p>
+              A seguir ·{" "}
+              {guide.next
+                ? `${clock(guide.next.start)} — ${clock(guide.next.end)} · ${guide.next.title}`
+                : "Programação indisponível"}
+            </p>
+            {current && !programmes.length && onDetails && (
+              <button onClick={() => onDetails(current)}>
+                Associar EPG ao canal
               </button>
             )}
+            <div className="epg-days">
+              {dates.map((date) => (
+                <button
+                  key={date}
+                  aria-pressed={date === activeDay}
+                  onClick={() => setDay(date)}
+                >
+                  {new Date(date + "T12:00:00").toLocaleDateString("pt-BR", {
+                    weekday: "short",
+                    day: "2-digit",
+                    month: "2-digit",
+                  })}
+                </button>
+              ))}
+            </div>
+            <div className="epg-day-programmes">
+              {rows.map((p) => (
+                <div
+                  className={
+                    p.id === guide.current?.id ? "programme-current" : ""
+                  }
+                  key={p.id}
+                >
+                  <time>
+                    {clock(p.start)} — {clock(p.end)}
+                  </time>
+                  <strong>{p.title}</strong>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

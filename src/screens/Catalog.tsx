@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Kind, Media } from "../models";
 import { MediaCard } from "../components/MediaCard";
 export function Catalog({
@@ -12,18 +12,96 @@ export function Catalog({
   onSelect: (m: Media) => void;
   searchable?: boolean;
 }) {
-  const [category, setCategory] = useState("Todas"),
-    [mode, setMode] = useState("all"),
-    [sort, setSort] = useState("recent"),
-    [query, setQuery] = useState(""),
-    [search, setSearch] = useState(""),
-    [page, setPage] = useState(0),
-    [categoryPage, setCategoryPage] = useState(0),
-    [kind, setKind] = useState<Kind | "all">("all");
+  const saved = useMemo(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem("catalog:" + title) || "{}");
+    } catch {
+      return {};
+    }
+  }, [title]);
+  const [category, setCategory] = useState<string>(saved.category || "Todas"),
+    [mode, setMode] = useState<string>(saved.mode || "all"),
+    [sort, setSort] = useState<string>(saved.sort || "recent"),
+    [query, setQuery] = useState<string>(saved.query || ""),
+    [search, setSearch] = useState(query),
+    [page, setPage] = useState<number>(saved.page || 0),
+    [categoryPage, setCategoryPage] = useState<number>(saved.categoryPage || 0),
+    [kind, setKind] = useState<Kind | "all">(saved.kind || "all"),
+    [expanded, setExpanded] = useState(saved.expanded !== false),
+    [searchOpen, setSearchOpen] = useState(
+      title === "Pesquisar" || !!saved.query,
+    ),
+    [selected, setSelected] = useState<string>(saved.selected || "");
+  const root = useRef<HTMLDivElement>(null),
+    lastCard = useRef(selected);
   useEffect(() => {
-    const t = setTimeout(() => setSearch(query), 250);
+    const t = setTimeout(() => {
+      setSearch(query);
+      if (query !== saved.query) setPage(0);
+    }, 250);
     return () => clearTimeout(t);
   }, [query]);
+  useEffect(() => {
+    sessionStorage.setItem(
+      "catalog:" + title,
+      JSON.stringify({
+        category,
+        mode,
+        sort,
+        query,
+        page,
+        categoryPage,
+        kind,
+        expanded,
+        selected,
+      }),
+    );
+  }, [
+    title,
+    category,
+    mode,
+    sort,
+    query,
+    page,
+    categoryPage,
+    kind,
+    expanded,
+    selected,
+  ]);
+  const openCategories = () => {
+    setExpanded(true);
+    requestAnimationFrame(() =>
+      root.current
+        ?.querySelector<HTMLElement>(
+          '.catalog-categories [aria-pressed="true"]',
+        )
+        ?.focus(),
+    );
+  };
+  useEffect(() => {
+    const back = (e: Event) => {
+      if (!expanded) {
+        e.preventDefault();
+        openCategories();
+      }
+    };
+    document.addEventListener("top-player:back", back);
+    return () => document.removeEventListener("top-player:back", back);
+  }, [expanded]);
+  useEffect(() => {
+    requestAnimationFrame(() => {
+      if (expanded)
+        root.current
+          ?.querySelector<HTMLElement>(".catalog-categories button")
+          ?.focus();
+      else {
+        const el = Array.from(
+          root.current?.querySelectorAll<HTMLElement>(".card") || [],
+        ).find((el) => el.dataset.mediaId === lastCard.current);
+        el?.focus();
+      }
+    });
+  }, []);
   const scope = useMemo(
     () => (kind === "all" ? items : items.filter((m) => m.kind === kind)),
     [items, kind],
@@ -41,10 +119,12 @@ export function Catalog({
   );
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const m of base)
+    for (const m of scope) {
+      if (m.kind === "series" && m.episode) continue;
       counts.set(m.category, (counts.get(m.category) || 0) + 1);
+    }
     return [...counts].sort((a, b) => a[0].localeCompare(b[0], "pt-BR"));
-  }, [base]);
+  }, [scope]);
   const rows = useMemo(
     () =>
       base
@@ -59,91 +139,149 @@ export function Catalog({
         .sort((a, b) =>
           sort === "alpha"
             ? a.title.localeCompare(b.title, "pt-BR")
-            : b.added - a.added,
+            : mode === "continue"
+              ? (b.lastWatched || 0) - (a.lastWatched || 0)
+              : b.added - a.added,
         ),
-    [base, category, search, sort],
+    [base, category, search, sort, mode],
   );
-  useEffect(() => setPage(0), [category, search, mode, kind, sort]);
-  useEffect(() => {
-    setCategory("Todas");
-    setCategoryPage(0);
-  }, [title, kind]);
+  const choose = (name: string, nextMode = "all") => {
+    setCategory(name);
+    setMode(nextMode);
+    setPage(0);
+    setExpanded(false);
+    requestAnimationFrame(() =>
+      root.current?.querySelector<HTMLElement>(".card")?.focus(),
+    );
+  };
+  const effectivePage = Math.min(
+    page,
+    Math.max(0, Math.ceil(rows.length / 36) - 1),
+  );
   return (
-    <div className="catalog-screen">
-      <aside className="catalog-categories">
-        <h2>Biblioteca</h2>
-        <button
-          aria-pressed={mode === "all" && category === "Todas"}
-          onClick={() => {
-            setMode("all");
-            setCategory("Todas");
-          }}
-        >
-          Todos <b>{scope.filter((m) => !m.episode).length}</b>
-        </button>
-        <button
-          aria-pressed={mode === "continue"}
-          onClick={() => {
-            setMode("continue");
-            setCategory("Todas");
-          }}
-        >
-          Continuar assistindo
-        </button>
-        <button
-          aria-pressed={mode === "favorites"}
-          onClick={() => {
-            setMode("favorites");
-            setCategory("Todas");
-          }}
-        >
-          ★ Favoritos
-        </button>
-        <h3>Categorias</h3>
-        <div className="category-scroll">
-          {categories
-            .slice(categoryPage * 50, (categoryPage + 1) * 50)
-            .map(([name, count]) => (
-              <button
-                key={name}
-                aria-pressed={category === name}
-                onClick={() => setCategory(name)}
-              >
-                <span>{name}</span>
-                <b>{count}</b>
-              </button>
-            ))}
-        </div>
-        {categories.length > 50 && (
-          <div className="actions">
+    <div
+      ref={root}
+      className={`catalog-screen ${expanded ? "categories-open" : "categories-closed"}`}
+      onFocusCapture={(e) => {
+        const card = (e.target as HTMLElement).closest<HTMLElement>(".card");
+        if (card) {
+          setSelected(card.dataset.mediaId || "");
+          lastCard.current = card.dataset.mediaId || "";
+        }
+      }}
+      onKeyDown={(e) => {
+        if (
+          e.key === "ArrowLeft" &&
+          (e.target as HTMLElement).closest(".card")
+        ) {
+          const cards = Array.from(
+            root.current?.querySelectorAll(".card") || [],
+          );
+          const index = cards.indexOf(
+            (e.target as HTMLElement).closest(".card")!,
+          );
+          const columns = getComputedStyle(
+            root.current!.querySelector(".cards")!,
+          ).gridTemplateColumns.split(" ").length;
+          if (index % columns === 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            openCategories();
+          }
+        }
+      }}
+    >
+      {expanded && (
+        <aside className="catalog-categories surface">
+          <h2>Categorias</h2>
+          {[
+            ["Todas", "all", "Todos"],
+            ["Todas", "continue", "Continuar assistindo"],
+            ["Todas", "favorites", "★ Favoritos"],
+            ["Todas", "recent", "Adicionados recentemente"],
+          ].map(([name, key, label]) => (
             <button
-              disabled={!categoryPage}
-              onClick={() => setCategoryPage((p) => p - 1)}
+              key={key}
+              aria-pressed={category === name && mode === key}
+              onClick={() => choose(name, key)}
             >
-              ↑
+              {label}
+              {key === "all" && <b>{scope.filter((m) => !m.episode).length}</b>}
             </button>
-            <button
-              disabled={(categoryPage + 1) * 50 >= categories.length}
-              onClick={() => setCategoryPage((p) => p + 1)}
-            >
-              ↓
-            </button>
+          ))}
+          <div className="category-scroll">
+            {categories
+              .slice(categoryPage * 40, (categoryPage + 1) * 40)
+              .map(([name, count]) => (
+                <button
+                  key={name}
+                  aria-pressed={category === name}
+                  onClick={() => choose(name)}
+                >
+                  <span>{name}</span>
+                  <b>{count}</b>
+                </button>
+              ))}
           </div>
-        )}
-      </aside>
+          {categories.length > 40 && (
+            <div className="actions">
+              <button
+                aria-label="Categorias anteriores"
+                disabled={!categoryPage}
+                onClick={() => setCategoryPage((p) => p - 1)}
+              >
+                ↑
+              </button>
+              <button
+                aria-label="Próximas categorias"
+                disabled={(categoryPage + 1) * 40 >= categories.length}
+                onClick={() => setCategoryPage((p) => p + 1)}
+              >
+                ↓
+              </button>
+            </div>
+          )}
+        </aside>
+      )}
       <div className="catalog-content">
-        <div className="catalog-heading">
+        <div className="catalog-toolbar">
+          <button onClick={openCategories}>☷ Categorias</button>
           <div>
             <span className="eyebrow">{title.toUpperCase()}</span>
-            <h1>{category === "Todas" ? title : category}</h1>
-            <p>{rows.length.toLocaleString("pt-BR")} títulos</p>
+            <h1>
+              {category === "Todas"
+                ? mode === "continue"
+                  ? "Continuar assistindo"
+                  : mode === "favorites"
+                    ? "Favoritos"
+                    : title
+                : category}
+            </h1>
+            <small>{rows.length.toLocaleString("pt-BR")} títulos</small>
           </div>
           <div className="actions">
+            <button
+              aria-expanded={searchOpen}
+              onClick={() => {
+                setSearchOpen((v) => !v);
+                requestAnimationFrame(() =>
+                  root.current
+                    ?.querySelector<HTMLInputElement>(".compact-search input")
+                    ?.focus(),
+                );
+              }}
+            >
+              ⌕ Pesquisar
+            </button>
             {searchable && (
               <select
                 aria-label="Tipo de conteúdo"
                 value={kind}
-                onChange={(e) => setKind(e.target.value as Kind | "all")}
+                onChange={(e) => {
+                  setKind(e.target.value as Kind | "all");
+                  setCategory("Todas");
+                  setPage(0);
+                }}
               >
                 <option value="all">Todos os tipos</option>
                 <option value="live">TV ao vivo</option>
@@ -154,27 +292,34 @@ export function Catalog({
             <select
               aria-label="Ordenação"
               value={sort}
-              onChange={(e) => setSort(e.target.value)}
+              onChange={(e) => {
+                setSort(e.target.value);
+                setPage(0);
+              }}
             >
-              <option value="recent">Adicionados recentemente</option>
-              <option value="alpha">Ordem alfabética</option>
+              <option value="recent">Mais recentes</option>
+              <option value="alpha">A–Z</option>
             </select>
           </div>
         </div>
-        <label className="search-label">
-          Pesquisar{title === "Pesquisar" ? " na biblioteca" : ""}
-          <input
-            aria-label="Pesquisar títulos"
-            placeholder="Pesquisar títulos…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
+        {searchOpen && (
+          <label className="compact-search">
+            Pesquisar títulos
+            <input
+              aria-label="Pesquisar títulos"
+              placeholder="Pesquisar títulos…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+        )}
         {rows.length ? (
           <div className="cards">
-            {rows.slice(page * 40, (page + 1) * 40).map((m) => (
-              <MediaCard key={m.id} item={m} onSelect={onSelect} />
-            ))}
+            {rows
+              .slice(effectivePage * 36, (effectivePage + 1) * 36)
+              .map((m) => (
+                <MediaCard key={m.id} item={m} onSelect={onSelect} />
+              ))}
           </div>
         ) : (
           <div className="empty">
@@ -182,22 +327,33 @@ export function Catalog({
             <p>Altere a categoria, a pesquisa ou atualize suas fontes.</p>
           </div>
         )}
-        {rows.length > 40 && (
+        {rows.length > 36 && (
           <div className="actions pagination">
-            <button disabled={!page} onClick={() => setPage((p) => p - 1)}>
+            <button
+              disabled={!effectivePage}
+              onClick={() => setPage(effectivePage - 1)}
+            >
               ← Anterior
             </button>
             <span>
-              Página {page + 1} de {Math.ceil(rows.length / 40)}
+              Página {effectivePage + 1} de {Math.ceil(rows.length / 36)}
             </span>
             <button
-              disabled={(page + 1) * 40 >= rows.length}
-              onClick={() => setPage((p) => p + 1)}
+              disabled={(effectivePage + 1) * 36 >= rows.length}
+              onClick={() => {
+                setPage(effectivePage + 1);
+                requestAnimationFrame(() =>
+                  root.current?.querySelector<HTMLElement>(".card")?.focus(),
+                );
+              }}
             >
               Próxima →
             </button>
           </div>
         )}
+        <p className="remote-hint">
+          ← Categorias · OK Detalhes · Voltar Retornar
+        </p>
       </div>
     </div>
   );

@@ -113,6 +113,38 @@ export function SettingsScreen({
           {tab === "Player" && (
             <section>
               <h2>Reprodução</h2>
+              {(["audioLanguage", "subtitleLanguage"] as const).map((key) => (
+                <label key={key}>
+                  {key === "audioLanguage"
+                    ? "Idioma preferido do áudio"
+                    : "Idioma preferido das legendas"}
+                  <select
+                    aria-label={
+                      key === "audioLanguage"
+                        ? "Idioma preferido do áudio"
+                        : "Idioma preferido das legendas"
+                    }
+                    value={settings[key]}
+                    onChange={(e) => save({ [key]: e.target.value })}
+                  >
+                    {[
+                      ["", "Usar padrão do conteúdo"],
+                      ["pt-BR", "Português (Brasil)"],
+                      ["pt-PT", "Português (Portugal)"],
+                      ["pt", "Português"],
+                      ["en", "Inglês"],
+                      ["es", "Espanhol"],
+                      ["fr", "Francês"],
+                      ["ja", "Japonês"],
+                    ].map(([code, name]) => (
+                      <option key={code} value={code}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+
               <label>
                 Player
                 <select
@@ -335,6 +367,24 @@ export function SettingsScreen({
           {tab === "EPG" && (
             <section>
               <h2>Guia de programação</h2>
+              <label>
+                Ajuste de horário do EPG
+                <select
+                  aria-label="Ajuste de horário do EPG"
+                  value={settings.epgShift}
+                  onChange={(e) => save({ epgShift: +e.target.value })}
+                >
+                  {Array.from({ length: 49 }, (_, i) => (i - 24) * 30).map(
+                    (minutes) => (
+                      <option key={minutes} value={minutes}>
+                        {minutes === 0
+                          ? "Sem ajuste (fuso do XMLTV)"
+                          : `${minutes > 0 ? "+" : ""}${minutes / 60} h`}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
               <label>
                 Fonte
                 <select
@@ -656,7 +706,8 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.1.0</h2>
+              <h2>TOP PLAYER 1.2.0</h2>
+              <p>Desenvolvido por: Jefferson Leite Costa</p>
               <p>
                 Reprodutor pessoal para Samsung Smart TV · Tizen 8, 9 e 10 como
                 alvo.

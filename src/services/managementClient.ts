@@ -14,7 +14,7 @@ export function startManagement() {
     lastSnapshot = "";
   const snapshot = (state: ReturnType<typeof useStore.getState>) =>
     JSON.stringify({
-      sources: state.sources.map(({ updated, ...s }) => s),
+      sources: state.sources.map(({ updated, epgUpdated, ...s }) => s),
       settings: settingsConfiguration(state.settings),
     });
   const cycle = async () => {
@@ -104,6 +104,7 @@ export function startManagement() {
               incoming.map((s: any) => ({
                 ...s,
                 updated: old.get(s.id)?.updated,
+                epgUpdated: old.get(s.id)?.epgUpdated,
               })),
             );
           },
@@ -114,8 +115,12 @@ export function startManagement() {
           managerRevision: change.version,
         });
         if (
-          JSON.stringify(incoming.map(({ updated, ...s }: any) => s)) !==
-          JSON.stringify(state.sources.map(({ updated, ...s }) => s))
+          JSON.stringify(
+            incoming.map(({ updated, epgUpdated, ...s }: any) => s),
+          ) !==
+          JSON.stringify(
+            state.sources.map(({ updated, epgUpdated, ...s }) => s),
+          )
         )
           await state.load();
         for (const source of incoming) {
@@ -142,7 +147,7 @@ export function startManagement() {
         items: current.items.length,
         programmes: current.epg.length,
         busy: current.busy,
-        version: "1.1.0",
+        version: "1.2.0",
       });
       if (current.managerStatus !== "Conectado ao painel")
         useStore.setState({ managerStatus: "Conectado ao painel" });

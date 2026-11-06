@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { epgIndex, channelProgrammes } from "../epg/association";
+import { useStore } from "../app/store";
+import { useMemo, useState } from "react";
 import type { Media, Programme } from "../models";
 const hour = 3600000;
 export function Guide({
@@ -12,6 +14,8 @@ export function Guide({
 }) {
   const [offset, setOffset] = useState(0),
     [page, setPage] = useState(0);
+  const shift = useStore((s) => s.settings.epgShift);
+  const index = useMemo(() => epgIndex(programmes, shift), [programmes, shift]);
   const start = Math.floor(Date.now() / hour) * hour + offset * hour,
     end = start + 6 * hour;
   return (
@@ -40,12 +44,8 @@ export function Guide({
         </div>
       </div>
       {channels.slice(page * 20, (page + 1) * 20).map((m) => {
-        const rows = programmes.filter(
-          (p) =>
-            p.sourceId === m.sourceId &&
-            p.channel === m.tvgId &&
-            p.end > start &&
-            p.start < end,
+        const rows = channelProgrammes(index, m).filter(
+          (p) => p.end > start && p.start < end,
         );
         return (
           <div className="guide-row" key={m.id}>

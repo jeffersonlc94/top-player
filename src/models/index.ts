@@ -12,6 +12,9 @@ export interface Media {
   year?: string;
   duration?: number;
   tvgId?: string;
+  metadataChecked?: number;
+  metadataSource?: "provider" | "tmdb";
+  trailer?: string;
   series?: string;
   season?: number;
   episode?: number;
@@ -42,6 +45,7 @@ export interface Source {
   allowHttp: boolean;
   interval: number;
   updated?: number;
+  epgUpdated?: number;
   gateway?: boolean;
   image?: string;
   description?: string;
@@ -51,6 +55,7 @@ export interface Programme {
   id: string;
   sourceId: string;
   channel: string;
+  channelNames?: string[];
   title: string;
   start: number;
   end: number;
@@ -82,6 +87,9 @@ export const subtitleDefaults: SubtitleStyle = {
   position: "bottom",
 };
 export interface Settings {
+  audioLanguage: string;
+  subtitleLanguage: string;
+  epgShift: number;
   visualVersion: number;
   theme: "black" | "graphite";
   streamFormat: StreamFormat;
@@ -104,6 +112,9 @@ export interface Settings {
   restoreSection: boolean;
 }
 export const defaults: Settings = {
+  audioLanguage: "",
+  subtitleLanguage: "",
+  epgShift: 0,
   visualVersion: 2,
   theme: "black",
   streamFormat: "auto",

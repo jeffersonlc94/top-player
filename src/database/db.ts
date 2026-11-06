@@ -12,7 +12,13 @@ interface CatalogChunk {
 class Database extends Dexie {
   media!: Table<Media>;
   catalog!: Table<CatalogChunk>;
-  images!: Table<{ url: string; blob: Blob; size: number; touched: number }>;
+  images!: Table<{
+    url: string;
+    blob: Blob;
+    size: number;
+    touched: number;
+    fetched?: number;
+  }>;
   sources!: Table<Source>;
   epg!: Table<Programme>;
   settings!: Table<{ id: string; value: Settings }>;
@@ -49,7 +55,14 @@ async function decode(chunk: CatalogChunk): Promise<Media[]> {
   return response.json();
 }
 const hasPersonal = (m: Media) =>
-  !!(m.favorite || m.lastWatched || m.position || m.watched || m.customized);
+  !!(
+    m.favorite ||
+    m.lastWatched ||
+    m.position ||
+    m.watched ||
+    m.customized ||
+    m.metadataChecked
+  );
 async function mediaBatches(visit: (batch: Media[]) => void) {
   let last: string | undefined;
   for (;;) {
@@ -79,8 +92,17 @@ export async function loadCatalog() {
               lastWatched: personal.lastWatched,
               duration: base.duration || personal.duration,
               url: base.url || personal.url,
-              image: base.image || personal.image,
-              description: base.description || personal.description,
+              metadataChecked: personal.metadataChecked,
+              metadataSource: personal.metadataSource,
+              trailer: personal.trailer || base.trailer,
+              image:
+                personal.metadataSource === "provider"
+                  ? personal.image || base.image
+                  : base.image || personal.image,
+              description:
+                personal.metadataSource === "provider"
+                  ? personal.description || base.description
+                  : base.description || personal.description,
               year: base.year || personal.year,
               banner: personal.banner || base.banner,
               genre: personal.genre || base.genre,

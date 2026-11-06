@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
+import { epgIndex, channelProgrammes, currentNext } from "../epg/association";
+import { useEffect, useMemo, useState } from "react";
 import type { Media } from "../models";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
 import { PosterImage } from "../components/PosterImage";
 import { episodes } from "../providers/XtreamProvider";
 import {
+  supportsMetadata,
   sourceMetadata,
   searchMetadata,
   tmdbDetails,
@@ -43,10 +45,41 @@ export function Details({
     [items, latest.title, latest.series],
   );
   const source = sources.find((s) => s.id === latest.sourceId);
-  const guide = nowNext(
-    epg.filter((p) => p.sourceId === latest.sourceId),
-    latest.tvgId || "",
+  useEffect(() => {
+    if (
+      !source ||
+      !supportsMetadata(source) ||
+      latest.kind === "live" ||
+      Date.now() - (latest.metadataChecked || 0) < 3600000
+    )
+      return;
+    let cancelled = false;
+    setBusy(true);
+    void sourceMetadata(source, latest)
+      .then((changes) => {
+        if (!cancelled)
+          return patch(
+            latest,
+            Object.fromEntries(
+              Object.entries(changes).filter(([, v]) => v !== undefined),
+            ),
+          );
+      })
+      .catch(() => {
+        if (!cancelled) void patch(latest, { metadataChecked: Date.now() });
+      })
+      .finally(() => {
+        if (!cancelled) setBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id]);
+  const guideIndex = useMemo(
+    () => epgIndex(epg, settings.epgShift),
+    [epg, settings.epgShift],
   );
+  const guide = currentNext(channelProgrammes(guideIndex, latest));
   const save = async (changes: Partial<Media>) => {
     const clean = Object.fromEntries(
       Object.entries(changes).filter(([, v]) => v !== undefined),
@@ -93,18 +126,45 @@ export function Details({
                 .join(" · ")}
             </p>
             {latest.genre && <p>{latest.genre}</p>}
-            <p>{latest.description || "Sinopse não fornecida pela fonte."}</p>
+            <p>
+              {latest.description ||
+                (busy
+                  ? "Carregando detalhes da fonte…"
+                  : "Sinopse não fornecida pela fonte.")}
+            </p>
             {latest.director && (
               <p>
                 <b>Direção:</b> {latest.director}
               </p>
             )}
-            {latest.cast?.length && (
+            {!!latest.cast?.length && (
               <p>
                 <b>Elenco:</b> {latest.cast.join(", ")}
               </p>
             )}
             <div className="actions">
+              {latest.trailer &&
+                /^https?:\/\/.*\.(mp4|m3u8|ts|mpd)(?:[?#]|$)/i.test(
+                  latest.trailer,
+                ) && (
+                  <button
+                    onClick={() =>
+                      onPlay(
+                        {
+                          ...latest,
+                          id: latest.id + ":trailer",
+                          title: latest.title + " · Trailer",
+                          url: latest.trailer,
+                          position: 0,
+                          watched: false,
+                        },
+                        0,
+                      )
+                    }
+                  >
+                    ▶ Trailer
+                  </button>
+                )}
               {latest.url && (
                 <>
                   {!!latest.position &&
@@ -225,6 +285,11 @@ export function Details({
                   .map((m) => (
                     <div className="episode" key={m.id}>
                       <div>
+                        {m.image && (
+                          <div className="episode-image">
+                            <PosterImage url={m.image} />
+                          </div>
+                        )}
                         <strong>
                           {m.watched ? "✓ " : ""}E{m.episode} · {m.title}
                         </strong>
@@ -306,7 +371,7 @@ export function Details({
           <section>
             <h3>Informações adicionais</h3>
             <div className="actions">
-              {source?.type === "xtream" && (
+              {source && supportsMetadata(source) && (
                 <button
                   disabled={busy}
                   onClick={async () => {

@@ -123,6 +123,15 @@ export function App() {
           Date.now() - (s.updated || 0) > s.interval * 3600000,
       );
       if (source) void state.refresh(source);
+      else {
+        const epgSource = state.sources.find(
+          (s) =>
+            s.enabled &&
+            s.epg &&
+            Date.now() - (s.epgUpdated || 0) > 4 * 3600000,
+        );
+        if (epgSource) void state.updateEpg(epgSource);
+      }
     }, 60000);
     return () => clearInterval(t);
   }, []);
@@ -132,6 +141,14 @@ export function App() {
       setExit(false);
       return;
     }
+    if (
+      !detail &&
+      !(playing && presentation === "fullscreen") &&
+      !document.dispatchEvent(
+        new CustomEvent("top-player:back", { cancelable: true }),
+      )
+    )
+      return;
     if (playing) {
       if (playing.item.kind === "live" && presentation === "fullscreen") {
         setPresentation("preview");
@@ -226,7 +243,7 @@ export function App() {
     ) : null;
   return (
     <div
-      className={`shell section-${section === "TV ao Vivo" ? "live" : "library"}`}
+      className={`shell ${["TV ao Vivo", "Filmes", "Séries", "Favoritos", "Pesquisar"].includes(section) ? "immersive-section" : ""} section-${section === "TV ao Vivo" ? "live" : "library"}`}
     >
       <Keyboard />
       <aside className="app-sidebar">
@@ -255,7 +272,7 @@ export function App() {
           </small>
         </div>
       </aside>
-      <main>
+      <main className={section === "Início" ? "home-main" : undefined}>
         <div className="topline">
           <span>
             {section === "Início"
@@ -273,6 +290,32 @@ export function App() {
         )}
         {section === "Início" && (
           <>
+            <div className="home-shortcuts">
+              {[
+                [
+                  "◉",
+                  "TV ao Vivo",
+                  `${live.length.toLocaleString("pt-BR")} canais`,
+                ],
+                [
+                  "▣",
+                  "Filmes",
+                  `${movies.length.toLocaleString("pt-BR")} filmes`,
+                ],
+                [
+                  "▤",
+                  "Séries",
+                  `${series.filter((m) => !m.episode).length.toLocaleString("pt-BR")} séries`,
+                ],
+                ["⚙", "Configurações", "Do seu jeito"],
+              ].map(([icon, name, count]) => (
+                <button key={name} onClick={() => navigate(name)}>
+                  <span>{icon}</span>
+                  <strong>{name}</strong>
+                  <small>{count}</small>
+                </button>
+              ))}
+            </div>
             <div className="hero">
               {featured?.image && (
                 <img
@@ -319,32 +362,6 @@ export function App() {
                 </div>
               </div>
             </div>
-            <div className="home-shortcuts">
-              {[
-                [
-                  "◉",
-                  "TV ao Vivo",
-                  `${live.length.toLocaleString("pt-BR")} canais`,
-                ],
-                [
-                  "▣",
-                  "Filmes",
-                  `${movies.length.toLocaleString("pt-BR")} filmes`,
-                ],
-                [
-                  "▤",
-                  "Séries",
-                  `${series.filter((m) => !m.episode).length.toLocaleString("pt-BR")} séries`,
-                ],
-                ["⚙", "Configurações", "Do seu jeito"],
-              ].map(([icon, name, count]) => (
-                <button key={name} onClick={() => navigate(name)}>
-                  <span>{icon}</span>
-                  <strong>{name}</strong>
-                  <small>{count}</small>
-                </button>
-              ))}
-            </div>
             {row("Continuar assistindo", continuing)}
             {row(
               "Seus canais favoritos",
@@ -375,6 +392,10 @@ export function App() {
         )}
         {section === "TV ao Vivo" && (
           <LiveTV
+            onDetails={(m) => {
+              stop();
+              select(m);
+            }}
             items={live}
             epg={useStore.getState().epg}
             playingId={

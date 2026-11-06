@@ -75,7 +75,13 @@ export function settingsConfiguration(input: unknown): Partial<Settings> {
       if (typeof v[k] !== "boolean") throw Error("Opção inválida");
       out[k] = v[k];
     }
-  for (const k of ["gatewayUrl", "gatewayToken", "tmdbToken"])
+  for (const k of [
+    "gatewayUrl",
+    "gatewayToken",
+    "tmdbToken",
+    "audioLanguage",
+    "subtitleLanguage",
+  ])
     if (v[k] !== undefined) {
       if (typeof v[k] !== "string" || v[k].length > 4096)
         throw Error("Campo inválido");
@@ -97,6 +103,12 @@ export function settingsConfiguration(input: unknown): Partial<Settings> {
         throw Error("Buffer deve ser automático ou de 5 a 30 segundos");
       out[k] = n;
     }
+  if (v.epgShift !== undefined) {
+    const n = Number(v.epgShift);
+    if (!Number.isInteger(n) || n < -720 || n > 720)
+      throw Error("Ajuste EPG invalido");
+    out.epgShift = n;
+  }
   if (v.cacheMB !== undefined) {
     const n = Number(v.cacheMB);
     if (!Number.isFinite(n) || n < 10 || n > 500)

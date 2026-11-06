@@ -60,9 +60,6 @@ Esta entrega é uma implementação inicial funcional, **não uma versão com to
 
 Detalhes: [instalação](docs/INSTALACAO_TIZEN.md), [fontes](docs/CONFIGURACAO_FONTES.md), [controle](docs/CONTROLE_REMOTO.md), [gateway](docs/VPN_GATEWAY.md), [diagnóstico](docs/TROUBLESHOOTING.md).
 
-
-
-
 ## Validação de catálogo na TV
 
 A importação de uma biblioteca com 205.469 entradas M3U resultou em 210.617 registros normalizados, incluindo agrupamentos de séries. Na mesma TV, 1.567 programas XMLTV foram importados e a quota informada pelo Web Engine foi de 80 MB, com uso observado de aproximadamente 51 MB após a migração. Esses números são uma verificação pontual de persistência/importação, não garantia para outras fontes ou modelos. As credenciais e os endereços da fonte pessoal não fazem parte do repositório. Reprodução audiovisual em AVPlay ainda exige validação separada.
@@ -72,3 +69,13 @@ A importação de uma biblioteca com 205.469 entradas M3U resultou em 210.617 re
 Interface própria preta/vermelha com fontes maiores, nove abas de configurações, cores por paleta/hexadecimal e legendas estilizadas. TV ao vivo possui categorias e canais separados, prévia persistente e tela cheia sem reabrir o stream. Filmes e séries têm categorias próprias, detalhes e retomada. Metadados externos exigem token TMDB e seleção explícita; dados da fonte têm prioridade. Formatos usam somente URLs reais fornecidas pela fonte, sujeitos aos codecs do dispositivo.
 
 O painel para computador/celular é um serviço local separado: [instruções](manager/README.md). Os certificados, credenciais pessoais e pacotes assinados não fazem parte do repositório. A instalação de desenvolvimento não fixa automaticamente o aplicativo na barra Home da Samsung: use Apps → TOP PLAYER → Adicionar à Página Inicial, se essa opção estiver disponível no modelo.
+
+## Interface 1.2.0
+
+Filmes e Séries abrem com categorias legíveis e as recolhem após a seleção. A grade usa seis capas em Full HD (cinco em áreas menores), pesquisa recolhível, ordenação compacta e restauração de categoria, página e foco durante a sessão. Voltar ou seta esquerda na primeira coluna reabre as categorias.
+
+TV ao Vivo alterna categorias e canais em uma única coluna, preservando a prévia ao lado. O guia usa identificadores XMLTV e nomes exatos não ambíguos, possui seleção de dias conforme os dados recebidos, ajuste manual de horário e atualização independente do catálogo a cada quatro horas enquanto o app está aberto. Canais sem dados exibem Programação indisponível.
+
+Detalhes consultam metadados sob demanda na API da fonte quando disponível, incluindo fontes M3U exportadas por get.php com credenciais configuradas. Um identificador explícito de filme no link permite consulta direta; em outros casos, é exigida correspondência única por título/ano. Não há associação automática a resultados ambíguos ou pesquisa automática no TMDB. Capas e sinopses ficam em cache; imagens são carregadas com concorrência limitada e renovadas após sete dias.
+
+O menu Áudio e legendas usa informações reais de idioma de AVPlay/HTML5, diferencia regiões quando informadas e salva a preferência. Faixas sem idioma usam rótulo genérico. HTML5 oferece seleção apenas das faixas expostas pelo navegador; codecs e disponibilidade continuam sujeitos à TV e à mídia.

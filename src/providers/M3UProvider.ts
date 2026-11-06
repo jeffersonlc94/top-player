@@ -54,6 +54,15 @@ export async function parseM3U(text: string, source: Source): Promise<Media[]> {
           category,
           url,
           image: meta["tvg-logo"],
+          description:
+            meta["description"] || meta["plot"] || meta["tvg-description"],
+          year: meta["year"] || meta["release-date"]?.slice(0, 4),
+          genre: meta["genre"],
+          banner: meta["backdrop"] || meta["tvg-backdrop"],
+          duration:
+            Number(meta["duration"]) > 0
+              ? Number(meta["duration"]) * 1000
+              : undefined,
           tvgId: meta["tvg-id"],
           series: ep?.series,
           season: ep?.season,
