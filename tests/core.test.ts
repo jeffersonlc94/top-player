@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { parseM3U, attributes } from "../src/providers/M3UProvider";
 import { parseXMLTV, xmltvTime, nowNext } from "../src/epg/xmltv";
-import { db, replaceCatalog, trimCache } from "../src/database/db";
+import { db, replaceCatalog, trimCache, loadCatalog } from "../src/database/db";
 import { nextFocus } from "../src/navigation/focus";
 import { retryDelay } from "../src/player/PlayerAdapter";
 import { MockPlayerAdapter } from "../src/player/MockPlayerAdapter";
@@ -74,12 +74,14 @@ describe("XMLTV", () => {
 describe("persistência", () => {
   beforeEach(async () => {
     await db.media.clear();
+    await db.catalog.clear();
     await db.epg.clear();
   });
   it("mantém favorito e retomada após reimportação", async () => {
     const rows = await parseM3U(fixture, source);
     await replaceCatalog("s", rows);
-    await db.media.update(rows[1].id, {
+    await db.media.put({
+      ...rows[1],
       favorite: true,
       position: 125000,
       lastWatched: 10,
@@ -94,8 +96,8 @@ describe("persistência", () => {
   it("remove cache sem apagar favorito ou histórico", async () => {
     const rows = await parseM3U(fixture, source);
     await replaceCatalog("s", rows);
-    await db.media.update(rows[0].id, { favorite: true });
-    await db.media.update(rows[1].id, { lastWatched: 10 });
+    await db.media.put({ ...rows[0], favorite: true });
+    await db.media.put({ ...rows[1], lastWatched: 10 });
     await trimCache(0);
     expect(await db.media.count()).toBe(2);
   });
@@ -225,4 +227,13 @@ describe("cache de posters", () => {
     expect(await db.images.get("https://media.example/a")).toBeUndefined();
     expect(await db.images.get("https://media.example/b")).toBeDefined();
   });
+});
+
+it("aceita declaração XMLTV externa sem resolver o DTD", async () => {
+  const rows = await parseXMLTV(
+    '<!DOCTYPE tv SYSTEM "https://invalid.example/xmltv.dtd"><tv><programme channel="test" start="20261106120000 -0300" stop="20261106130000 -0300"><title>Programa sintético</title></programme></tv>',
+    "test",
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0].title).toBe("Programa sintético");
 });

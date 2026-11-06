@@ -27,3 +27,7 @@ Credenciais de fontes, certificados e pacotes pessoais devem permanecer fora do 
 A importação grava o catálogo em lotes de até 5.000 entradas e informa o progresso. A gravação entre lotes não é atômica: se o aplicativo for fechado durante a importação, pode haver catálogo parcial; atualizar novamente conclui a normalização sem apagar favoritos/histórico de IDs preservados. O catálogo é disponibilizado antes da atualização do EPG. Falha no EPG mantém o catálogo e a programação anterior.
 
 Bibliotecas de centenas de milhares de registros podem exigir um limite de metadados maior em Configurações > Cache. A navegação continua paginada; o carregamento completo do estado ainda depende da memória e do armazenamento do modelo da TV.
+
+O catálogo é armazenado em blocos JSON compactados com gzip (quando CompressionStream está disponível). Favoritos, progresso e correções pessoais permanecem em registros separados. A migração da base antiga preserva esses registros. O limite configurado mede os dados armazenados e não amplia a quota real concedida pelo Web Engine; na TV validada, essa quota foi de aproximadamente 80 MB. O catálogo ainda é descompactado em memória para navegação.
+
+Em Configurações > Cache e EPG, **Atualizar somente EPG** atualiza a programação da primeira fonte ativa com EPG, sem baixar o catálogo novamente. Declarações XMLTV de DTD externo são toleradas sem acessar o DTD. Entidades declaradas e subconjuntos internos de DTD continuam bloqueados.

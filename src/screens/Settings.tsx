@@ -15,7 +15,8 @@ const fresh = (): Source => ({
   interval: 24,
 });
 export function SettingsScreen() {
-  const { sources, settings, configure, refresh, load, busy } = useStore();
+  const { sources, settings, configure, refresh, load, busy, updateEpg } =
+    useStore();
   const [form, setForm] = useState<Source | null>(null),
     [message, setMessage] = useState(""),
     [size, setSize] = useState("");
@@ -70,6 +71,7 @@ export function SettingsScreen() {
                 if (confirm("Excluir fonte e catálogo?"))
                   void run(async () => {
                     await db.sources.delete(s.id);
+                    await db.catalog.where("sourceId").equals(s.id).delete();
                     await db.media.where("sourceId").equals(s.id).delete();
                     await db.epg.where("sourceId").equals(s.id).delete();
                   });
@@ -315,6 +317,15 @@ export function SettingsScreen() {
       </section>
       <section>
         <h2>Cache e EPG</h2>
+        <button
+          disabled={busy || !sources.some((s) => s.enabled && s.epg)}
+          onClick={() => {
+            const source = sources.find((s) => s.enabled && s.epg);
+            if (source) void updateEpg(source);
+          }}
+        >
+          Atualizar somente EPG
+        </button>
         <label>
           Importar arquivo XMLTV (primeira fonte ativa)
           <input
@@ -361,10 +372,13 @@ export function SettingsScreen() {
             onClick={() =>
               run(async () => {
                 const estimate = await navigator.storage?.estimate();
-                const metadata = new Blob([
-                  JSON.stringify(await db.media.toArray()),
-                  JSON.stringify(await db.epg.toArray()),
-                ]).size;
+                const catalog = await db.catalog.toArray();
+                const metadata =
+                  catalog.reduce((sum, chunk) => sum + chunk.payload.size, 0) +
+                  new Blob([
+                    JSON.stringify(await db.media.toArray()),
+                    JSON.stringify(await db.epg.toArray()),
+                  ]).size;
                 const images = await db.images.toArray();
                 const imageBytes = images.reduce(
                   (sum, row) => sum + row.size,
@@ -392,6 +406,7 @@ export function SettingsScreen() {
             onClick={() =>
               run(async () => {
                 const items = await db.media.toArray();
+                await db.catalog.clear();
                 await db.media.bulkDelete(
                   items
                     .filter((m) => !m.favorite && !m.lastWatched)

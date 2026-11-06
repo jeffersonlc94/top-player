@@ -17,6 +17,7 @@ export interface Media {
   episode?: number;
   added: number;
   favorite?: boolean;
+  customized?: boolean;
   position?: number;
   watched?: boolean;
   lastWatched?: number;

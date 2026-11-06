@@ -12,6 +12,7 @@ vi.mock("../src/security/urls", () => ({
 }));
 it("preserva catálogo e EPG anterior se a atualização XMLTV falhar", async () => {
   await db.media.clear();
+  await db.catalog.clear();
   await db.sources.clear();
   await db.epg.clear();
   await db.settings.clear();
@@ -59,4 +60,19 @@ it("preserva catálogo e EPG anterior se a atualização XMLTV falhar", async ()
   expect(useStore.getState().message).toContain("EPG indisponível");
   expect(useStore.getState().busy).toBe(false);
   expect((await db.sources.get("s"))?.updated).toBeGreaterThan(0);
+});
+it("atualiza somente EPG sem baixar novamente o catálogo", async () => {
+  const source = await db.sources.get("s");
+  expect(source).toBeDefined();
+  const existingItems = useStore.getState().items;
+  vi.mocked(importSource).mockClear();
+  const stamp = (date: Date) =>
+    date.toISOString().replace(/[-:T]/g, "").slice(0, 14) + " +0000";
+  const xml = `<!DOCTYPE tv SYSTEM "xmltv.dtd"><tv><programme channel="one" start="${stamp(new Date())}" stop="${stamp(new Date(Date.now() + 3600000))}"><title>Guia atualizado</title></programme></tv>`;
+  vi.mocked(request).mockResolvedValue(new Response(xml));
+  await useStore.getState().updateEpg(source!);
+  expect(importSource).not.toHaveBeenCalled();
+  expect(useStore.getState().items).toBe(existingItems);
+  expect(useStore.getState().epg[0]?.title).toBe("Guia atualizado");
+  expect(useStore.getState().message).toContain("1 programas");
 });

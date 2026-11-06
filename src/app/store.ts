@@ -1,5 +1,6 @@
+import { importEpg } from "../epg/refresh";
 import { create } from "zustand";
-import { db, replaceCatalog, trimCache } from "../database/db";
+import { db, replaceCatalog, trimCache, loadCatalog } from "../database/db";
 import {
   defaults,
   type Media,
@@ -8,8 +9,6 @@ import {
   type Programme,
 } from "../models";
 import { importSource } from "../providers";
-import { parseXMLTV } from "../epg/xmltv";
-import { request, validUrl } from "../security/urls";
 interface State {
   items: Media[];
   sources: Source[];
@@ -21,6 +20,7 @@ interface State {
   refresh: (s: Source) => Promise<void>;
   patch: (m: Media, p: Partial<Media>) => Promise<void>;
   configure: (s: Settings) => Promise<void>;
+  updateEpg: (s: Source) => Promise<void>;
 }
 export const useStore = create<State>((set, get) => ({
   items: [],
@@ -31,7 +31,7 @@ export const useStore = create<State>((set, get) => ({
   message: "",
   load: async () => {
     const [items, sources, epg, settings] = await Promise.all([
-      db.media.toArray(),
+      loadCatalog(),
       db.sources.toArray(),
       db.epg.toArray(),
       db.settings.get("main"),
@@ -60,17 +60,7 @@ export const useStore = create<State>((set, get) => ({
           message: `${total.toLocaleString("pt-BR")} itens importados. Atualizando EPG…`,
         });
         try {
-          validUrl(s.epg, s.allowHttp);
-          const data = await parseXMLTV(
-            await (await request(s.epg)).text(),
-            s.id,
-          );
-          if (!data.length) throw Error("EPG sem programas válidos");
-          await db.epg.where("sourceId").equals(s.id).delete();
-          for (let offset = 0; offset < data.length; offset += 500) {
-            await db.epg.bulkPut(data.slice(offset, offset + 500));
-            await new Promise((resolve) => setTimeout(resolve, 0));
-          }
+          await importEpg(s);
           set({ epg: await db.epg.toArray() });
         } catch {
           epgWarning = true;
@@ -88,10 +78,35 @@ export const useStore = create<State>((set, get) => ({
       set({ busy: false });
     }
   },
+  updateEpg: async (source) => {
+    if (get().busy) return;
+    set({ busy: true, message: "Atualizando EPG…" });
+    try {
+      const count = await importEpg(source);
+      set({
+        epg: await db.epg.toArray(),
+        message: `${count} programas de EPG importados`,
+      });
+    } catch {
+      set({
+        message:
+          "Não foi possível atualizar o EPG. Catálogo e programação anterior preservados.",
+      });
+    } finally {
+      set({ busy: false });
+    }
+  },
   patch: async (m, p) => {
-    await db.media.update(m.id, p);
+    const previous = await db.media.get(m.id);
+    const next = {
+      ...m,
+      ...previous,
+      ...p,
+      ...(p.kind ? { customized: true } : {}),
+    };
+    await db.media.put(next);
     set({
-      items: get().items.map((i) => (i.id === m.id ? { ...i, ...p } : i)),
+      items: get().items.map((i) => (i.id === m.id ? next : i)),
     });
   },
   configure: async (settings) => {

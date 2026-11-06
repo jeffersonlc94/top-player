@@ -11,7 +11,7 @@ export function xmltvTime(value: string) {
   );
 }
 export async function parseXMLTV(xml: string, sourceId: string) {
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml))
+  if (/<!ENTITY/i.test(xml) || /<!DOCTYPE[^>]*\[/i.test(xml))
     throw Error("XML com entidades não permitido");
   const parser = new XMLParser({
     ignoreAttributes: false,

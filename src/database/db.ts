@@ -1,7 +1,16 @@
 import Dexie, { type Table } from "dexie";
 import type { Media, Source, Programme, Settings } from "../models";
+interface CatalogChunk {
+  id: string;
+  sourceId: string;
+  payload: Blob;
+  compressed: boolean;
+  count: number;
+  updated: number;
+}
 class Database extends Dexie {
   media!: Table<Media>;
+  catalog!: Table<CatalogChunk>;
   images!: Table<{ url: string; blob: Blob; size: number; touched: number }>;
   sources!: Table<Source>;
   epg!: Table<Programme>;
@@ -15,69 +24,150 @@ class Database extends Dexie {
       settings: "id",
     });
     this.version(2).stores({ images: "url,touched" });
+    this.version(3).stores({ catalog: "id,sourceId,updated" });
   }
 }
 export const db = new Database();
+async function encode(items: Media[]) {
+  const blob = new Blob([JSON.stringify(items)], { type: "application/json" });
+  if (typeof CompressionStream === "function")
+    return {
+      payload: await new Response(
+        blob.stream().pipeThrough(new CompressionStream("gzip")),
+      ).blob(),
+      compressed: true,
+    };
+  return { payload: blob, compressed: false };
+}
+async function decode(chunk: CatalogChunk): Promise<Media[]> {
+  const response = chunk.compressed
+    ? new Response(
+        chunk.payload.stream().pipeThrough(new DecompressionStream("gzip")),
+      )
+    : new Response(chunk.payload);
+  return response.json();
+}
+const hasPersonal = (m: Media) =>
+  !!(m.favorite || m.lastWatched || m.position || m.watched || m.customized);
 async function mediaBatches(visit: (batch: Media[]) => void) {
   let last: string | undefined;
   for (;;) {
     const batch = last
-      ? await db.media.where("id").above(last).limit(500).toArray()
-      : await db.media.orderBy("id").limit(500).toArray();
+      ? await db.media.where("id").above(last).limit(5000).toArray()
+      : await db.media.orderBy("id").limit(5000).toArray();
     if (!batch.length) break;
     visit(batch);
     last = batch[batch.length - 1].id;
   }
+}
+export async function loadCatalog() {
+  const overlays = new Map((await db.media.toArray()).map((m) => [m.id, m]));
+  const items = new Map<string, Media>();
+  for (const chunk of await db.catalog.toArray()) {
+    for (const base of await decode(chunk)) {
+      const personal = overlays.get(base.id);
+      items.set(
+        base.id,
+        personal
+          ? {
+              ...base,
+              favorite: personal.favorite,
+              position: personal.position,
+              watched: personal.watched,
+              lastWatched: personal.lastWatched,
+              duration: base.duration || personal.duration,
+              url: base.url || personal.url,
+              image: base.image || personal.image,
+              description: base.description || personal.description,
+              year: base.year || personal.year,
+              ...(personal.customized
+                ? { kind: personal.kind, customized: true }
+                : {}),
+            }
+          : base,
+      );
+      overlays.delete(base.id);
+    }
+  }
+  for (const m of overlays.values()) items.set(m.id, m);
+  return [...items.values()];
 }
 export async function replaceCatalog(
   sourceId: string,
   items: Media[],
   progress?: (done: number, total: number) => void,
 ) {
-  const prior = new Map<string, Partial<Media>>();
-  const obsolete = new Set<string>();
+  const added = new Map<string, number>();
+  const personal: Media[] = [];
+  const legacyIds: string[] = [];
+  const prefix = sourceId + ":";
+  let safeRange = true;
+  progress?.(0, items.length);
   await mediaBatches((batch) => {
     for (const m of batch) {
-      if (m.sourceId !== sourceId) continue;
-      obsolete.add(m.id);
-      prior.set(m.id, {
-        added: m.added,
-        ...(m.favorite || m.lastWatched || m.position || m.watched
-          ? {
-              favorite: m.favorite,
-              position: m.position,
-              lastWatched: m.lastWatched,
-              watched: m.watched,
-            }
-          : {}),
-      });
+      if (m.sourceId === sourceId) {
+        added.set(m.id, m.added);
+        legacyIds.push(m.id);
+        if (!m.id.startsWith(prefix)) safeRange = false;
+        if (hasPersonal(m)) personal.push(m);
+      } else if (m.id.startsWith(prefix)) safeRange = false;
     }
   });
+  const previous = await db.catalog
+    .where("sourceId")
+    .equals(sourceId)
+    .toArray();
+  for (const chunk of previous)
+    for (const m of await decode(chunk))
+      if (!added.has(m.id)) added.set(m.id, m.added);
+  // Migrate legacy indexed rows atomically, keeping all personal records.
+  await db.transaction("rw", db.media, async () => {
+    if (safeRange)
+      await db.media
+        .where("id")
+        .between(prefix, prefix + "\uffff", true, true)
+        .delete();
+    else await db.media.bulkDelete(legacyIds);
+    if (personal.length) await db.media.bulkPut(personal);
+  });
+  const retained = new Set<string>();
   for (let offset = 0; offset < items.length; offset += 5000) {
-    const batch = items.slice(offset, offset + 5000).map((m) => {
-      obsolete.delete(m.id);
-      return { ...m, ...prior.get(m.id) };
+    const batch = items
+      .slice(offset, offset + 5000)
+      .map((m) => ({ ...m, added: added.get(m.id) ?? m.added }));
+    const id = prefix + Math.floor(offset / 5000);
+    const encoded = await encode(batch);
+    await db.catalog.put({
+      id,
+      sourceId,
+      ...encoded,
+      count: batch.length,
+      updated: Date.now(),
     });
-    await db.media.bulkPut(batch);
+    retained.add(id);
     progress?.(Math.min(offset + 5000, items.length), items.length);
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
-  const stale = [...obsolete];
-  for (let offset = 0; offset < stale.length; offset += 5000)
-    await db.media.bulkDelete(stale.slice(offset, offset + 5000));
+  await db.catalog.bulkDelete(
+    previous
+      .filter((chunk) => !retained.has(chunk.id))
+      .map((chunk) => chunk.id),
+  );
 }
 export async function trimCache(maxMB: number) {
   await db.epg
     .where("end")
     .below(Date.now() - 86400000)
     .delete();
-  let bytes = 0;
+  const chunks = await db.catalog.orderBy("updated").toArray();
+  let bytes = chunks.reduce((sum, chunk) => sum + chunk.payload.size, 0);
+  const encoder = new TextEncoder();
   const removable: { id: string; bytes: number; added: number }[] = [];
   await mediaBatches((batch) => {
     for (const m of batch) {
-      const size = new Blob([JSON.stringify(m)]).size;
+      const size = encoder.encode(JSON.stringify(m)).length;
       bytes += size;
-      if (!m.favorite && !m.lastWatched)
+      if (!hasPersonal(m))
         removable.push({ id: m.id, bytes: size, added: m.added });
     }
   });
@@ -87,6 +177,11 @@ export async function trimCache(maxMB: number) {
     bytes -= m.bytes;
     drop.push(m.id);
   }
-  for (let offset = 0; offset < drop.length; offset += 500)
-    await db.media.bulkDelete(drop.slice(offset, offset + 500));
+  for (let i = 0; i < drop.length; i += 5000)
+    await db.media.bulkDelete(drop.slice(i, i + 5000));
+  for (const chunk of chunks) {
+    if (bytes <= maxMB * 1048576) break;
+    await db.catalog.delete(chunk.id);
+    bytes -= chunk.payload.size;
+  }
 }

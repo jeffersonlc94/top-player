@@ -1,9 +1,10 @@
 import "fake-indexeddb/auto";
 import { it, expect } from "vitest";
-import { db, replaceCatalog } from "../src/database/db";
+import { db, replaceCatalog, loadCatalog, trimCache } from "../src/database/db";
 import type { Media } from "../src/models";
 it("importa catálogo com múltiplos lotes preservando histórico e outras fontes", async () => {
   await db.media.clear();
+  await db.catalog.clear();
   const make = (n: number): Media => ({
     id: `large:${String(n).padStart(5, "0")}`,
     sourceId: "large",
@@ -21,8 +22,8 @@ it("importa catálogo com múltiplos lotes preservando histórico e outras fonte
   ]);
   const progress: number[] = [];
   await replaceCatalog("large", rows, (done) => progress.push(done));
-  expect(progress).toEqual([5000, 10000, 12001]);
-  expect(await db.media.count()).toBe(12002);
+  expect(progress).toEqual([0, 5000, 10000, 12001]);
+  expect((await loadCatalog()).length).toBe(12002);
   expect(await db.media.get("large:00042")).toMatchObject({
     favorite: true,
     position: 5000,
@@ -30,4 +31,11 @@ it("importa catálogo com múltiplos lotes preservando histórico e outras fonte
   });
   expect(await db.media.get("large:99999")).toBeUndefined();
   expect(await db.media.get("other:item")).toBeDefined();
+  const chunks = await db.catalog.where("sourceId").equals("large").toArray();
+  expect(chunks.every((c) => c.compressed)).toBe(true);
+  expect(chunks.reduce((sum, c) => sum + c.payload.size, 0)).toBeLessThan(
+    new Blob([JSON.stringify(rows)]).size / 3,
+  );
+  await trimCache(0.5);
+  expect((await loadCatalog()).length).toBe(12002);
 });
