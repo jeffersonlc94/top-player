@@ -1,0 +1,23 @@
+export interface PlayerAdapter {
+  open(url: string, position?: number): Promise<void>;
+  play(): void;
+  pause(): void;
+  stop(): void;
+  seek(ms: number): void;
+  position(): number;
+  duration(): number;
+  tracks(): any[];
+  selectTrack(type: string, index: number): void;
+  subtitle(show: boolean): void;
+  dispose(): void;
+}
+export interface PlayerOptions {
+  initialBuffer: number;
+  resumeBuffer: number;
+  live: boolean;
+  onStatus: (status: string) => void;
+  onEnd: () => void;
+  onError: () => void;
+}
+export const retryDelay = (attempt: number) =>
+  Math.min(1000 * 2 ** attempt, 8000);

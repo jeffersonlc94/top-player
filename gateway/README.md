@@ -1,0 +1,26 @@
+# Serviço TOP PLAYER Gateway
+
+Este módulo não é empacotado no Tizen. Requer Node 22.12+, terminador TLS e WireGuard externo opcional. Usa somente módulos nativos Node.
+
+PowerShell, na raiz do projeto:
+
+```powershell
+$env:GATEWAY_TOKEN = 'SUBSTITUA_POR_SEGREDO_ALEATORIO_DE_PELO_MENOS_24_CARACTERES'
+$env:ALLOWED_HOSTS = 'media.seu-dominio.example,segmentos.seu-dominio.example'
+$env:PUBLIC_URL = 'https://gateway.seu-dominio.example'
+$env:APP_ORIGIN = 'null'
+$env:REQUIRE_VPN = 'true'
+$env:WG_INTERFACE = 'wg0'
+$env:PORT = '8787'
+npm run gateway
+```
+
+Os domínios de exemplo não fornecem conteúdo. Em Linux use as variáveis equivalentes no gerenciador de serviço. A consulta wg exige permissão de leitura da interface. APP_ORIGIN deve corresponder à origem real do aplicativo; “null” costuma ser usado para apps locais, confirme na TV.
+
+Coloque um proxy reverso HTTPS apontando para 127.0.0.1:8787. Desative logs de caminhos e headers sensíveis. Limite conexões, taxa e tamanho de requisição no proxy. Configure rotas e firewall para impedir saída direta das conexões do processo quando o WireGuard cair. REQUIRE_VPN não substitui um kill switch do sistema.
+
+Configure URL HTTPS e token no aplicativo. Verifique saúde e marque Exigir gateway em cada fonte desejada. O proxy encaminha reprodução; importação de catálogos e EPG ainda é direta.
+
+Endpoints: GET /health, POST /session e GET /stream/TICKET. Os dois primeiros exigem Bearer token; streams usam ticket aleatório temporário pois AVPlay precisa de URL diretamente acessível. Até 10.000 tickets em memória; limite de manifesto HLS 2 MB. Reiniciar o serviço invalida tickets.
+
+Restrições e segurança: [VPN_GATEWAY.md](../docs/VPN_GATEWAY.md). Não é um proxy aberto. Não há instalação automática de WireGuard nem configuração de rotas pelo aplicativo.

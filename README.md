@@ -1,0 +1,63 @@
+# TOP PLAYER
+
+Aplicativo pessoal para Samsung Smart TV, construído com React, TypeScript, Vite, Zustand e IndexedDB/Dexie. Identidade própria em português, foco visível e navegação por controle. Nenhuma fonte, conta, playlist ou vídeo de terceiros é incluído.
+
+## Executar no Windows
+
+Requer Node.js 22.12+ (validado com Node 24).
+
+```powershell
+npm ci
+npm run dev
+```
+
+Abra http://127.0.0.1:5173. Em Configurações, adicione uma fonte. Links diretos são a maneira mais simples de testar um vídeo seu. A biblioteca começa vazia para evitar conteúdo e metadados inventados.
+
+```powershell
+npm test
+npx playwright install chromium
+npm run test:browser
+npm run build:tizen
+npm run package:tizen -- -Profile "SeuPerfilSamsung"
+```
+
+O último comando exige Tizen CLI no PATH e certificado Samsung previamente configurado. O código não gera certificados nem inclui chaves privadas.
+
+## Implementado
+
+- Múltiplas fontes M3U, Xtream compatível e links diretos, teste de conexão, edição, ativação, atualização por fonte e exclusão.
+- Parser M3U tolerante a entradas inválidas, atributos em ordem variável, vírgulas em atributos, deduplicação e distinção de HLS. Episódios SxxExx agrupados por série.
+- API Xtream com consulta de capacidades de TV, filmes, séries, categorias e episódios. URLs de reprodução somente quando fornecidas explicitamente pela resposta; não há geração presumida de endereços de streams.
+- Catálogo com classificação corrigível, busca com debounce, categorias, ordenação, páginas de 40 cards e imagens lazy.
+- Favoritos, progresso periódico e ao sair, continuar assistindo, histórico, marcação de assistidos e próximo episódio.
+- XMLTV por URL, datas com offset explícito, programa atual/próximo, progresso e associação manual por canal. Parsing por blocos com pausas para liberar a UI.
+- AVPlay prioritário na Samsung; HTML5 em navegador; mock para testes. Preparação assíncrona, buffer em IDLE, faixas disponíveis, seek somente VOD, liberação e reconexão com limite.
+- Setas, OK, Voltar, teclas de mídia/canal, foco espacial e teclado virtual aberto com OK em campos de texto.
+- Gateway externo opcional com autenticação, allowlist, validação DNS e IP, proxy HTTPS/Range/HLS, estado de peer WireGuard e bloqueio quando VPN é exigida.
+- Persistência de metadados e limpeza por idade/limite preservando favoritos e histórico. Atualizações periódicas apenas com aplicativo visível.
+
+## Validação executada
+
+- TypeScript e build Vite: aprovados.
+- 19 testes Vitest: aprovados; parsers, normalização, XMLTV/fuso/associação, persistência, foco, backoff, mock e ciclo AVPlay simulado, URLs, autenticação e bloqueio de destinos, LRU de imagens e integração HTTP real da saúde/autenticação do gateway.
+- 3 testes Playwright Chromium: aprovados; cadastro de fonte direta, favorito após recarregar, navegação/saída, teclado virtual, importação M3U/XMLTV, grade EPG e agrupamento de séries.
+- Captura de tela em `docs/screenshots/inicio.png`, inspecionada visualmente em 1920 px.
+- Auditoria npm sem vulnerabilidades conhecidas no momento da execução.
+
+## Limitações e pendências reais
+
+Esta entrega é uma implementação inicial funcional, **não uma versão com todos os critérios de aceitação homologados**.
+
+- Pacote assinado com o perfil Samsung TopPlayer e instalado na Samsung UN43DU7700GXZD, que informou Tizen 9.0. A CLI confirmou a abertura do app. Navegação visual, codecs, AVPlay real, teclas, TLS/CORS e desempenho ainda precisam de validação na TV; os demais modelos não foram testados. SDK em `C:\Users\Jefferson\tizen-studio`; pacote em `dist/TopPlayer.wgt`.
+- Navegador usa somente codecs/HLS/DASH suportados nativamente; não inclui hls.js/dash.js. Samsung depende da compatibilidade AVPlay de cada modelo e fonte.
+- Muitos servidores Xtream retornam apenas IDs. Nesses casos o catálogo aparece, mas a reprodução exige uma URL explícita/documentada fornecida pela fonte. O botão Atualizar detalhes do filme consulta `get_vod_info` quando disponível.
+- A grade EPG cobre janelas navegáveis de 6 horas, com 20 canais por página; também permite arquivo XMLTV local de até 64 MB associado à primeira fonte ativa. Datas sem offset explícito são ignoradas para evitar atribuir fuso incorreto.
+- Posters elegíveis são guardados como blobs no IndexedDB, com LRU, até três requisições simultâneas e orçamento de até metade do limite configurado (máximo 40 MB). Hosts sem CORS usam carregamento remoto e não entram no cache. Favoritos/histórico são preservados ao limpar catálogo. O limite não é uma quota rígida de todos os bancos; EPG e dados pessoais não são descartados somente por tamanho.
+- As listas são paginadas no DOM, mas o catálogo completo reside em memória; listas excepcionalmente grandes ainda exigem benchmark/otimização e processamento em worker.
+- Credenciais locais não possuem criptografia própria. O token de gateway e fontes ficam no armazenamento do dispositivo. O diagnóstico não expõe esses valores.
+- Gateway é implementação inicial separada, com testes de segurança unitários e teste HTTP real de saúde/autenticação. Proxy HLS/Range e WireGuard reais precisam de testes de integração no servidor; DASH via gateway, redirects e autenticação upstream por cabeçalhos não são suportados.
+- Não há download de vídeos, VPN de sistema Tizen, DRM bypass ou promessa de eliminar travamentos.
+
+Detalhes: [instalação](docs/INSTALACAO_TIZEN.md), [fontes](docs/CONFIGURACAO_FONTES.md), [controle](docs/CONTROLE_REMOTO.md), [gateway](docs/VPN_GATEWAY.md), [diagnóstico](docs/TROUBLESHOOTING.md).
+
+

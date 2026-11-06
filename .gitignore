@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.wgt
+*.p12
+.env
+coverage/
+test-results/
+playwright-report/
+.env.*
+*.local
+*.pfx
+*.pem
+*.key
+*.pri
+*.csr
+*.crt
