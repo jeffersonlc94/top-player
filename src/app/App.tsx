@@ -56,8 +56,11 @@ export function App() {
       await load();
       const savedSettings = useStore.getState().settings;
       if (savedSettings.restoreSection) setSection(savedSettings.lastSection);
+      const initialSource =
+        provisioned ||
+        useStore.getState().sources.find((s) => s.enabled && !s.updated);
+      if (initialSource) await refresh(initialSource);
       if (provisioned) {
-        await refresh(provisioned);
         const state = useStore.getState();
         await provisioningReceipt(import.meta.env.VITE_SETUP_URL, {
           phase: "imported",

@@ -43,22 +43,42 @@ export const useStore = create<State>((set, get) => ({
     set({ busy: true, message: "Atualizando fonte…" });
     try {
       const items = await importSource(s);
-      await replaceCatalog(s.id, items);
-      if (s.epg) {
-        validUrl(s.epg, s.allowHttp);
-        const data = await parseXMLTV(
-          await (await request(s.epg)).text(),
-          s.id,
-        );
-        await db.transaction("rw", db.epg, async () => {
-          await db.epg.where("sourceId").equals(s.id).delete();
-          await db.epg.bulkPut(data);
-        });
-      }
+      const total = items.length;
+      await replaceCatalog(s.id, items, (done, count) =>
+        set({
+          message: `Salvando catálogo: ${done.toLocaleString("pt-BR")} / ${count.toLocaleString("pt-BR")}`,
+        }),
+      );
+      items.length = 0;
       await db.sources.put({ ...s, updated: Date.now() });
+      set({ message: "Organizando cache do catálogo…" });
       await trimCache(get().settings.cacheMB);
       await get().load();
-      set({ message: `${items.length} itens importados` });
+      let epgWarning = false;
+      if (s.epg) {
+        set({
+          message: `${total.toLocaleString("pt-BR")} itens importados. Atualizando EPG…`,
+        });
+        try {
+          validUrl(s.epg, s.allowHttp);
+          const data = await parseXMLTV(
+            await (await request(s.epg)).text(),
+            s.id,
+          );
+          if (!data.length) throw Error("EPG sem programas válidos");
+          await db.epg.where("sourceId").equals(s.id).delete();
+          for (let offset = 0; offset < data.length; offset += 500) {
+            await db.epg.bulkPut(data.slice(offset, offset + 500));
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+          set({ epg: await db.epg.toArray() });
+        } catch {
+          epgWarning = true;
+        }
+      }
+      set({
+        message: `${total} itens importados${epgWarning ? " · EPG indisponível; catálogo preservado" : ""}`,
+      });
     } catch {
       set({
         message:

@@ -34,12 +34,12 @@ O último comando exige Tizen CLI no PATH e certificado Samsung previamente conf
 - AVPlay prioritário na Samsung; HTML5 em navegador; mock para testes. Preparação assíncrona, buffer em IDLE, faixas disponíveis, seek somente VOD, liberação e reconexão com limite.
 - Setas, OK, Voltar, teclas de mídia/canal, foco espacial e teclado virtual aberto com OK em campos de texto.
 - Gateway externo opcional com autenticação, allowlist, validação DNS e IP, proxy HTTPS/Range/HLS, estado de peer WireGuard e bloqueio quando VPN é exigida.
-- Persistência de metadados e limpeza por idade/limite preservando favoritos e histórico. Atualizações periódicas apenas com aplicativo visível.
+- Persistência de metadados com importação de catálogos em lotes de até 5.000 entradas, progresso visível e limpeza por idade/limite preservando favoritos e histórico. Atualizações periódicas apenas com aplicativo visível.
 
 ## Validação executada
 
 - TypeScript e build Vite: aprovados.
-- 22 testes Vitest: aprovados; parsers, normalização, XMLTV/fuso/associação, persistência, foco, backoff, mock e ciclo AVPlay simulado, URLs, autenticação e bloqueio de destinos, LRU de imagens e integração HTTP real da saúde/autenticação do gateway e recebimento único de configuração local.
+- 24 testes Vitest: aprovados; parsers, normalização, XMLTV/fuso/associação, persistência, foco, backoff, mock e ciclo AVPlay simulado, URLs, autenticação e bloqueio de destinos, LRU de imagens e integração HTTP real da saúde/autenticação do gateway e recebimento único de configuração local.
 - 3 testes Playwright Chromium: aprovados; cadastro de fonte direta, favorito após recarregar, navegação/saída, teclado virtual, importação M3U/XMLTV, grade EPG e agrupamento de séries.
 - Captura de tela em `docs/screenshots/inicio.png`, inspecionada visualmente em 1920 px.
 - Auditoria npm sem vulnerabilidades conhecidas no momento da execução.

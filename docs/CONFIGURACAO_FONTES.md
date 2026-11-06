@@ -21,3 +21,9 @@ Uma compilação de uso pessoal pode receber uma fonte M3U por um endereço temp
 O envio deve usar um serviço temporário restrito à TV autorizada, com endereço aleatório e expiração. Após confirmar o cadastro, o serviço deve descartar a configuração e encerrar. O aplicativo marca cada envio aplicado para não repetir o cadastro em reinicializações. Uma conexão HTTP na rede local não oferece criptografia; use somente em rede confiável e com consentimento do proprietário.
 
 Credenciais de fontes, certificados e pacotes pessoais devem permanecer fora do repositório, mesmo quando ele for privado.
+
+## Listas grandes
+
+A importação grava o catálogo em lotes de até 5.000 entradas e informa o progresso. A gravação entre lotes não é atômica: se o aplicativo for fechado durante a importação, pode haver catálogo parcial; atualizar novamente conclui a normalização sem apagar favoritos/histórico de IDs preservados. O catálogo é disponibilizado antes da atualização do EPG. Falha no EPG mantém o catálogo e a programação anterior.
+
+Bibliotecas de centenas de milhares de registros podem exigir um limite de metadados maior em Configurações > Cache. A navegação continua paginada; o carregamento completo do estado ainda depende da memória e do armazenamento do modelo da TV.
