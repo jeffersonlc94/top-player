@@ -5,21 +5,55 @@ export function avplay() {
 export class SamsungAvPlayAdapter implements PlayerAdapter {
   private api = avplay();
   private disposed = false;
+  private generation = 0;
+  private trackSignature = "";
+  private lastTracks = 0;
   private rect = { x: 0, y: 0, width: 1920, height: 1080 };
   constructor(private options: PlayerOptions) {}
   async open(url: string, position = 0) {
     this.disposed = false;
+    const generation = ++this.generation;
+    const active = () => !this.disposed && generation === this.generation;
+    const discover = () => {
+      if (!active()) return;
+      const rows = this.tracks();
+      const signature = JSON.stringify(rows);
+      if (signature !== this.trackSignature) {
+        this.trackSignature = signature;
+        this.options.onTracks?.(rows);
+      }
+    };
     this.api.open(url);
     this.setRect(this.rect);
     this.api.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX");
     this.api.setListener({
-      onbufferingstart: () => this.options.onStatus("Bufferizando…"),
-      onbufferingprogress: (p: number) => this.options.onStatus(`Buffer ${p}%`),
-      onbufferingcomplete: () => this.options.onStatus("Reproduzindo"),
-      onerror: (reason: string) => this.options.onError(reason),
+      onbufferingstart: () => {
+        if (active()) this.options.onStatus("Bufferizando…");
+      },
+      onbufferingprogress: (p: number) => {
+        if (active()) this.options.onStatus(`Buffer ${p}%`);
+      },
+      onbufferingcomplete: () => {
+        if (active()) {
+          this.options.onStatus("Reproduzindo");
+          discover();
+        }
+      },
+      oncurrentplaytime: (ms: number) => {
+        if (!active()) return;
+        this.options.onTime?.(ms);
+        if (Date.now() - this.lastTracks > 2000) {
+          this.lastTracks = Date.now();
+          discover();
+        }
+      },
+      onerror: (reason: string) => {
+        if (active()) this.options.onError(reason);
+      },
       onsubtitlechange: (duration: string, text: string) =>
-        this.options.onSubtitle?.(text, Number(duration) || 3000),
+        active() && this.options.onSubtitle?.(text, Number(duration) || 3000),
       onstreamcompleted: () => {
+        if (!active()) return;
         this.stop();
         this.options.onEnd();
       },
@@ -45,7 +79,7 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     await new Promise<void>((resolve, reject) =>
       this.api.prepareAsync(
         () => {
-          if (this.disposed) return reject(Error("Cancelado"));
+          if (!active()) return reject(Error("Cancelado"));
           if (position && !this.options.live) this.api.seekTo(position);
           if (this.options.onSubtitle)
             try {
@@ -91,7 +125,15 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
   }
   tracks() {
     try {
-      return this.api.getTotalTrackInfo();
+      const rows = this.api.getTotalTrackInfo();
+      if (!this.api.getCurrentStreamInfo) return rows;
+      const current = this.api.getCurrentStreamInfo() || [];
+      return rows.map((t: any) => ({
+        ...t,
+        active: current.some(
+          (c: any) => c.type === t.type && c.index === t.index,
+        ),
+      }));
     } catch {
       return [];
     }
@@ -108,8 +150,12 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     if (this.api.getState() !== "NONE")
       this.api.setDisplayRect(rect.x, rect.y, rect.width, rect.height);
   }
+  subtitleDelay(ms: number) {
+    this.api.setSubtitlePosition(ms);
+  }
   dispose() {
     this.disposed = true;
+    this.generation++;
     try {
       this.stop();
       this.api.close();

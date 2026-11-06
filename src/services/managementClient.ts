@@ -22,7 +22,8 @@ export function startManagement() {
     running = true;
     try {
       const state = useStore.getState();
-      if (!state.settings.managerUrl || state.busy) return;
+      if (!state.settings.managerUrl || state.busy || state.catalogLoading)
+        return;
       const url = new URL(state.settings.managerUrl);
       if (
         !["http:", "https:"].includes(url.protocol) ||
@@ -147,7 +148,7 @@ export function startManagement() {
         items: current.items.length,
         programmes: current.epg.length,
         busy: current.busy,
-        version: "1.2.0",
+        version: "1.3.0",
       });
       if (current.managerStatus !== "Conectado ao painel")
         useStore.setState({ managerStatus: "Conectado ao painel" });

@@ -1,5 +1,7 @@
 import { db } from "../database/db";
 let active = 0;
+let lastPrune = 0,
+  storedSincePrune = 0;
 const waiting: (() => void)[] = [];
 async function slot() {
   if (active >= 3) await new Promise<void>((resolve) => waiting.push(resolve));
@@ -10,7 +12,10 @@ async function slot() {
   };
 }
 export async function pruneImages(maxBytes: number) {
-  const rows = await db.images.orderBy("touched").toArray();
+  const rows: { url: string; size: number }[] = [];
+  await db.images.orderBy("touched").each((row) => {
+    rows.push({ url: row.url, size: row.size });
+  });
   let size = rows.reduce((sum, row) => sum + row.size, 0);
   for (const row of rows) {
     if (size <= maxBytes) break;
@@ -54,14 +59,23 @@ export async function cachedImage(
       throw Error();
     const blob = await response.blob();
     if (blob.size > 4 * 1024 * 1024) throw Error();
-    await db.images.put({
-      url,
-      blob,
-      size: blob.size,
-      touched: Date.now(),
-      fetched: Date.now(),
-    });
-    await pruneImages(maxBytes);
+    try {
+      await db.images.put({
+        url,
+        blob,
+        size: blob.size,
+        touched: Date.now(),
+        fetched: Date.now(),
+      });
+      storedSincePrune++;
+      if (storedSincePrune >= 30 || Date.now() - lastPrune > 30000) {
+        lastPrune = Date.now();
+        storedSincePrune = 0;
+        void pruneImages(maxBytes).catch(() => {});
+      }
+    } catch {
+      void pruneImages(maxBytes * 0.5).catch(() => {});
+    }
     return blob;
   } finally {
     clearTimeout(timeout);

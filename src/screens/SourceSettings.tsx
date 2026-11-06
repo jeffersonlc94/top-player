@@ -22,10 +22,10 @@ export function SourceSettings() {
     [size, setSize] = useState("");
   const field = (key: keyof Source, value: unknown) =>
     setForm((f) => (f ? { ...f, [key]: value } : f));
-  const run = async (task: () => Promise<unknown>) => {
+  const run = async (task: () => Promise<unknown>, reload = true) => {
     try {
       await task();
-      await load();
+      if (reload) await load();
     } catch {
       setMessage(
         "Não foi possível concluir. Confira os dados e a conectividade.",
@@ -41,6 +41,11 @@ export function SourceSettings() {
       <section>
         <h2>Fontes de conteúdo</h2>
         <p>Adicione somente fontes às quais você tenha direito de acesso.</p>
+        {busy && (
+          <button onClick={() => useStore.getState().cancelImport()}>
+            Cancelar importação
+          </button>
+        )}
         <button onClick={() => setForm(fresh())}>+ Adicionar fonte</button>
         {sources.map((s) => (
           <div className="source" key={s.id}>
@@ -96,7 +101,7 @@ export function SourceSettings() {
                 await db.sources.put(form);
                 setForm(null);
                 await refresh(form);
-              });
+              }, false);
             }}
           >
             <label>

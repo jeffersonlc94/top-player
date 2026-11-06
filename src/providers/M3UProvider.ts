@@ -1,3 +1,5 @@
+import { timeSlice } from "../performance/tasks";
+import { discoveredEpg, type ImportOptions } from "./importing";
 import { classify, episodeNumbers } from "../models/catalog";
 import { identifyFormat } from "../player/formats";
 import type { Media, Source } from "../models";
@@ -10,15 +12,28 @@ export function attributes(line: string) {
     ]),
   );
 }
-export async function parseM3U(text: string, source: Source): Promise<Media[]> {
-  if (/#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE)/.test(text))
+export async function parseM3U(
+  text: string | AsyncIterable<string>,
+  source: Source,
+  options: ImportOptions = {},
+): Promise<Media[]> {
+  if (
+    typeof text === "string" &&
+    /#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE)/.test(text)
+  )
     throw Error("Esta URL é um stream HLS. Cadastre como link direto.");
   const out = new Map<string, Media>();
   let meta: Record<string, string> = {},
     title = "";
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
+  const lines = typeof text === "string" ? text.split(/\r?\n/) : text;
+  const cooperate = timeSlice();
+  let batch: Media[] = [];
+  for await (const raw of lines) {
+    options.signal?.throwIfAborted();
+    const line = raw.trim();
+    if (line.startsWith("#EXT-X-"))
+      throw Error("Cadastre HLS como link direto");
+    if (line.startsWith("#EXTM3U")) discoveredEpg(source, line);
     if (line.startsWith("#EXTINF:")) {
       meta = attributes(line);
       let quoted = false,
@@ -42,10 +57,17 @@ export async function parseM3U(text: string, source: Source): Promise<Media[]> {
           .trim();
         const kind = classify(title, category, url, source.kind);
         const externalId = meta["tvg-id"] || url;
-        const id = source.id + ":" + externalId;
+        let id = source.id + ":" + externalId;
+        const prior = out.get(id);
+        if (
+          prior &&
+          prior.url !== url &&
+          prior.title !== (title || meta["tvg-name"] || "Sem título")
+        )
+          id += ":" + stableKey(url);
         const existing = out.get(id);
         const format = identifyFormat(url);
-        out.set(id, {
+        const item: Media = {
           id,
           sourceId: source.id,
           externalId,
@@ -72,17 +94,25 @@ export async function parseM3U(text: string, source: Source): Promise<Media[]> {
             ...(format !== "auto" ? { [format]: url } : {}),
           },
           added: Date.now(),
-        });
+        };
+        out.set(id, item);
+        batch.push(item);
+        if (batch.length >= 1000) {
+          options.onBatch?.(batch);
+          batch = [];
+        }
       } catch {
         /* ignore malformed entry */
       }
       meta = {};
       title = "";
     }
-    if (i % 1000 === 0) await new Promise((r) => setTimeout(r, 0));
+    await cooperate();
   }
+  options.onBatch?.(batch);
   for (const m of [...out.values()])
     if (m.series && m.episode) {
+      await cooperate();
       const id = source.id + ":series:" + m.series;
       if (!out.has(id))
         out.set(id, {
@@ -97,4 +127,11 @@ export async function parseM3U(text: string, source: Source): Promise<Media[]> {
         });
     }
   return [...out.values()];
+}
+
+function stableKey(value: string) {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++)
+    hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(36);
 }

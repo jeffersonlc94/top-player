@@ -1,10 +1,11 @@
+import { responseLines, type ImportOptions } from "./importing";
 import type { Source } from "../models";
 import { parseM3U } from "./M3UProvider";
 import { importXtream } from "./XtreamProvider";
 import { request, validUrl } from "../security/urls";
-export async function importSource(s: Source) {
+export async function importSource(s: Source, options: ImportOptions = {}) {
   validUrl(s.url, s.allowHttp);
-  if (s.type === "xtream") return importXtream(s);
+  if (s.type === "xtream") return importXtream(s, options);
   if (s.type === "direct")
     return [
       {
@@ -23,5 +24,9 @@ export async function importSource(s: Source) {
   const u = new URL(s.url);
   if (s.username) u.searchParams.set("username", s.username);
   if (s.password) u.searchParams.set("password", s.password);
-  return parseM3U(await (await request(u.href)).text(), s);
+  return parseM3U(
+    responseLines(await request(u.href, options.signal), options.signal),
+    s,
+    options,
+  );
 }

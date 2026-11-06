@@ -79,3 +79,17 @@ TV ao Vivo alterna categorias e canais em uma única coluna, preservando a prév
 Detalhes consultam metadados sob demanda na API da fonte quando disponível, incluindo fontes M3U exportadas por get.php com credenciais configuradas. Um identificador explícito de filme no link permite consulta direta; em outros casos, é exigida correspondência única por título/ano. Não há associação automática a resultados ambíguos ou pesquisa automática no TMDB. Capas e sinopses ficam em cache; imagens são carregadas com concorrência limitada e renovadas após sete dias.
 
 O menu Áudio e legendas usa informações reais de idioma de AVPlay/HTML5, diferencia regiões quando informadas e salva a preferência. Faixas sem idioma usam rótulo genérico. HTML5 oferece seleção apenas das faixas expostas pelo navegador; codecs e disponibilidade continuam sujeitos à TV e à mídia.
+
+## Melhorias 1.3.0 — desempenho e reprodução
+
+- O progresso é gravado por ID em uma fila própria, sem clonar ou publicar o array do catálogo a cada cinco segundos. Ao fechar a reprodução, a biblioteca recebe a posição final.
+- Abertura progressiva do cache compactado, publicando histórico e primeiros blocos enquanto os demais são lidos. O catálogo completo ainda é mantido em memória ao final; esta versão não implementa um repositório exclusivamente sob demanda.
+- M3U com leitura incremental de bytes/linhas quando o navegador oferece response.body, tratamento UTF-8 e lotes com orçamento de tempo. Importações novas mostram resultados parciais; atualizações preservam o catálogo antigo até concluir. O cancelamento interrompe download/análise/preparação antes da transação de publicação.
+- Catálogos são preparados em blocos gzip e publicados em uma transação IndexedDB, evitando mistura de versões após falha de gravação. A compactação e os registros pessoais foram preservados.
+- Categorias fornecidas por Xtream aparecem antes dos canais; consultas por categoria usam mapas em memória. Correções para epg_channel_id e URLs de reprodução baseadas no protocolo/formatos fornecidos pela API.
+- Descoberta de EPG por cabeçalho M3U e consulta curta por canal com cache de cinco minutos quando não há programação válida. Não são inventados horários ausentes.
+- AVPlay com isolamento de tentativas, descoberta tardia de faixas, reconexão em EOF ao vivo e watchdog de reprodução sem avanço. Preferências de áudio/legenda por conteúdo ou série e ajuste de sincronia quando suportado.
+- Manutenção do cache de imagens amortizada; um erro de quota não impede exibir a imagem já baixada.
+- Identidade visual mantida. Técnicas inspiradas em Rusty24h/Tizen-IPTV-Player com crédito e licença MIT no pacote e na tela Sobre. Ver THIRD_PARTY_NOTICES.md.
+
+Validação automatizada inclui 210 mil registros para verificar que progresso não notifica a biblioteca, rollback após falha de gravação, leitura M3U fragmentada, cancelamento, faixas tardias, identificação XMLTV e reconexão de TV ao vivo no navegador. Os testes no navegador usam mídias e APIs sintéticas; codecs e decodificação devem ser verificados na TV real.

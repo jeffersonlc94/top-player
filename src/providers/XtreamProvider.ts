@@ -1,9 +1,12 @@
+import { timeSlice } from "../performance/tasks";
+import type { ImportOptions } from "./importing";
 import type { Source, Media } from "../models";
 import { request, validUrl } from "../security/urls";
 export async function xtream(
   source: Source,
   action = "",
   extra: Record<string, string> = {},
+  signal?: AbortSignal,
 ) {
   const url = new URL("player_api.php", source.url.replace(/\/?$/, "/"));
   url.search = new URLSearchParams({
@@ -12,10 +15,11 @@ export async function xtream(
     ...(action ? { action } : {}),
     ...extra,
   }).toString();
-  return (await request(url.href)).json();
+  return (await request(url.href, signal)).json();
 }
-export async function importXtream(s: Source) {
-  const auth = await xtream(s);
+export async function importXtream(s: Source, options: ImportOptions = {}) {
+  const cooperate = timeSlice();
+  const auth = await xtream(s, "", {}, options.signal);
   if (!auth.user_info?.auth) throw Error("Problema de autorização");
   const items: Media[] = [];
   let supported = 0;
@@ -25,10 +29,20 @@ export async function importXtream(s: Source) {
     ["series", "get_series", "get_series_categories"],
   ] as const) {
     try {
-      const rows = await xtream(s, action);
+      options.signal?.throwIfAborted();
+      const categories = await xtream(s, cat, {}, options.signal).catch(
+        () => [],
+      );
+      options.onCategories?.(
+        kind,
+        Array.isArray(categories)
+          ? categories.map((c: any) => String(c.category_name))
+          : [],
+      );
+      const rows = await xtream(s, action, {}, options.signal);
       if (!Array.isArray(rows)) continue;
       supported++;
-      const categories = await xtream(s, cat).catch(() => []);
+      let batch: Media[] = [];
       const names = new Map(
         (Array.isArray(categories) ? categories : []).map((c: any) => [
           String(c.category_id),
@@ -36,6 +50,8 @@ export async function importXtream(s: Source) {
         ]),
       );
       for (const r of rows) {
+        options.signal?.throwIfAborted();
+        await cooperate();
         const externalId = String(r.stream_id ?? r.series_id);
         const direct = r.direct_source || r.stream_url;
         items.push({
@@ -49,10 +65,34 @@ export async function importXtream(s: Source) {
           description: typeof r.plot === "string" ? r.plot : undefined,
           year: r.year ? String(r.year) : undefined,
           added: Date.now(),
-          url: direct ? validUrl(direct, s.allowHttp).href : undefined,
+          tvgId:
+            typeof r.epg_channel_id === "string" ? r.epg_channel_id : undefined,
+          url: direct
+            ? validUrl(direct, s.allowHttp).href
+            : kind === "series"
+              ? undefined
+              : xtreamStreamUrl(
+                  s,
+                  kind,
+                  externalId,
+                  kind === "live"
+                    ? auth.user_info?.allowed_output_formats?.includes("ts")
+                      ? "ts"
+                      : auth.user_info?.allowed_output_formats?.includes("m3u8")
+                        ? "m3u8"
+                        : undefined
+                    : r.container_extension,
+                ),
         });
+        batch.push(items[items.length - 1]);
+        if (batch.length >= 1000) {
+          options.onBatch?.(batch);
+          batch = [];
+        }
       }
+      options.onBatch?.(batch);
     } catch {
+      options.signal?.throwIfAborted();
       /* capability unavailable */
     }
   }
@@ -92,7 +132,9 @@ export async function episodes(s: Source, m: Media) {
             ? r.info.releasedate.slice(0, 4)
             : undefined,
         description: typeof r.info?.plot === "string" ? r.info.plot : undefined,
-        url: direct ? validUrl(direct, s.allowHttp).href : undefined,
+        url: direct
+          ? validUrl(direct, s.allowHttp).href
+          : xtreamStreamUrl(s, "series", String(r.id), r.container_extension),
         added: Date.now(),
       });
     }
@@ -121,4 +163,33 @@ export async function movieInfo(
         : item.duration,
     ...(raw ? { url: validUrl(raw, source.allowHttp).href } : {}),
   };
+}
+
+export function xtreamStreamUrl(
+  s: Source,
+  kind: "live" | "movie" | "series",
+  id: string,
+  extension: unknown,
+) {
+  if (
+    !s.username ||
+    !s.password ||
+    !/^\d+$/.test(id) ||
+    typeof extension !== "string" ||
+    !["ts", "m3u8", "mp4", "mkv", "avi", "mov", "m4v", "mpd"].includes(
+      extension.toLowerCase(),
+    )
+  )
+    return;
+  const base = new URL(s.url);
+  base.pathname = base.pathname.replace(/(?:player_api\.php)?\/?$/, "/");
+  base.search = "";
+  base.hash = "";
+  return validUrl(
+    new URL(
+      `${kind}/${encodeURIComponent(s.username)}/${encodeURIComponent(s.password)}/${id}.${extension.toLowerCase()}`,
+      base,
+    ).href,
+    s.allowHttp,
+  ).href;
 }

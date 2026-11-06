@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { startManagement } from "../services/managementClient";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "./store";
@@ -34,7 +35,21 @@ export function App() {
     patch,
     message,
     busy,
-  } = useStore();
+    catalogLoading,
+  } = useStore(
+    useShallow((s) => ({
+      items: s.items,
+      sources: s.sources,
+      settings: s.settings,
+      configure: s.configure,
+      load: s.load,
+      refresh: s.refresh,
+      patch: s.patch,
+      message: s.message,
+      busy: s.busy,
+      catalogLoading: s.catalogLoading,
+    })),
+  );
   const [section, setSection] = useState("Início"),
     [settingsTab, setSettingsTab] = useState("Geral"),
     [detail, setDetail] = useState<Media | null>(null),
@@ -73,6 +88,18 @@ export function App() {
           .slice(0, 12),
       [visible],
     );
+  const recentMovies = useMemo(
+    () => [...movies].sort((a, b) => b.added - a.added).slice(0, 12),
+    [movies],
+  );
+  const recentSeries = useMemo(
+    () =>
+      series
+        .filter((m) => !m.episode)
+        .sort((a, b) => b.added - a.added)
+        .slice(0, 12),
+    [series],
+  );
   const featured = movies.find((m) => m.image) || movies[0];
   useEffect(() => {
     void (async () => {
@@ -283,7 +310,7 @@ export function App() {
             TOP PLAYER <b>TV</b>
           </span>
         </div>
-        {!loaded && (
+        {!loaded && !items.length && (
           <p role="status" className="startup-status">
             Carregando sua biblioteca local…
           </p>
@@ -367,16 +394,8 @@ export function App() {
               "Seus canais favoritos",
               live.filter((m) => m.favorite),
             )}
-            {row(
-              "Filmes adicionados recentemente",
-              [...movies].sort((a, b) => b.added - a.added),
-            )}
-            {row(
-              "Séries adicionadas recentemente",
-              series
-                .filter((m) => !m.episode)
-                .sort((a, b) => b.added - a.added),
-            )}
+            {row("Filmes adicionados recentemente", recentMovies)}
+            {row("Séries adicionadas recentemente", recentSeries)}
             {!visible.length && loaded && (
               <div className="empty">
                 <h2>Sua próxima sessão começa aqui</h2>
@@ -447,9 +466,11 @@ export function App() {
           <SettingsScreen key={settingsTab} initialTab={settingsTab} />
         )}
         <footer role="status">
-          {busy ? "◌ " : ""}
+          {busy || catalogLoading ? "◌ " : ""}
           {notice ||
-            message ||
+            (catalogLoading
+              ? `Carregando biblioteca · ${items.length.toLocaleString("pt-BR")} registros disponíveis`
+              : message) ||
             "Reprodutor pessoal · Seu conteúdo, sua experiência"}
         </footer>
       </main>

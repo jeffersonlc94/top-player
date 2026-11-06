@@ -44,14 +44,14 @@ describe("M3U e catálogo", () => {
       parseM3U("#EXTM3U\n#EXT-X-TARGETDURATION:6", source),
     ).rejects.toThrow("HLS");
   });
-  it("deduplica por fonte e identificador", async () => {
+  it("preserva canais distintos que compartilham identificador de EPG", async () => {
     expect(
       await parseM3U(
         fixture +
           '\n#EXTINF:-1 tvg-id="one",Duplicado\nhttps://media.example/other',
         source,
       ),
-    ).toHaveLength(4);
+    ).toHaveLength(5);
   });
 });
 describe("XMLTV", () => {

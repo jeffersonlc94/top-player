@@ -171,7 +171,9 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
           w.playerProbe.rects.push(args);
         },
         setDisplayMethod() {},
-        setListener() {},
+        setListener(listener: any) {
+          w.playerProbe.listener = listener;
+        },
         setBufferingParam() {},
         prepareAsync(ok: () => void) {
           w.playerProbe.state = "READY";
@@ -255,11 +257,18 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   await page.getByRole("button", { name: /Todos os canais/ }).click();
   await page.getByRole("button", { name: /1 ◉ Canal de teste/ }).click();
   await expect(page.locator(".player-preview")).toBeVisible();
+  await page.evaluate(() =>
+    (window as any).playerProbe.listener.onstreamcompleted(),
+  );
+  await expect
+    .poll(() => page.evaluate(() => (window as any).playerProbe.opens))
+    .toBe(2);
+
   await page.getByRole("button", { name: "⛶ Tela cheia", exact: true }).click();
   await expect(page.locator(".player-fullscreen")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".player-preview")).toBeVisible();
-  expect(await page.evaluate(() => (window as any).playerProbe.opens)).toBe(1);
+  expect(await page.evaluate(() => (window as any).playerProbe.opens)).toBe(2);
   await page.getByRole("button", { name: "■ Parar prévia" }).click();
   await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
   await page.getByRole("button", { name: /Filme de teste Drama/ }).click();

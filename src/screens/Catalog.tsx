@@ -1,3 +1,4 @@
+import { useStore } from "../app/store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Kind, Media } from "../models";
 import { MediaCard } from "../components/MediaCard";
@@ -33,11 +34,15 @@ export function Catalog({
     ),
     [selected, setSelected] = useState<string>(saved.selected || "");
   const root = useRef<HTMLDivElement>(null),
-    lastCard = useRef(selected);
+    lastCard = useRef(selected),
+    lastQuery = useRef(query);
   useEffect(() => {
     const t = setTimeout(() => {
       setSearch(query);
-      if (query !== saved.query) setPage(0);
+      if (query !== lastQuery.current) {
+        setPage(0);
+        lastQuery.current = query;
+      }
     }, 250);
     return () => clearTimeout(t);
   }, [query]);
@@ -117,17 +122,35 @@ export function Catalog({
       ),
     [scope, mode],
   );
+  const hints = useStore((s) => s.categoryHints);
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
     for (const m of scope) {
       if (m.kind === "series" && m.episode) continue;
       counts.set(m.category, (counts.get(m.category) || 0) + 1);
     }
+    const type =
+      title === "Filmes" ? "movie" : title === "Séries" ? "series" : kind;
+    for (const hint of hints)
+      if (hint.kind === type && !counts.has(hint.name))
+        counts.set(hint.name, 0);
     return [...counts].sort((a, b) => a[0].localeCompare(b[0], "pt-BR"));
-  }, [scope]);
+  }, [scope, hints, title, kind]);
+  const categoryIndex = useMemo(() => {
+    const map = new Map<string, Media[]>();
+    for (const m of base) {
+      let group = map.get(m.category);
+      if (!group) {
+        group = [];
+        map.set(m.category, group);
+      }
+      group.push(m);
+    }
+    return map;
+  }, [base]);
   const rows = useMemo(
     () =>
-      base
+      (category === "Todas" ? base : categoryIndex.get(category) || [])
         .filter(
           (m) =>
             (category === "Todas" || m.category === category) &&
@@ -143,7 +166,7 @@ export function Catalog({
               ? (b.lastWatched || 0) - (a.lastWatched || 0)
               : b.added - a.added,
         ),
-    [base, category, search, sort, mode],
+    [base, categoryIndex, category, search, sort, mode],
   );
   const choose = (name: string, nextMode = "all") => {
     setCategory(name);
@@ -219,7 +242,7 @@ export function Catalog({
                   onClick={() => choose(name)}
                 >
                   <span>{name}</span>
-                  <b>{count}</b>
+                  <b>{count || "…"}</b>
                 </button>
               ))}
           </div>

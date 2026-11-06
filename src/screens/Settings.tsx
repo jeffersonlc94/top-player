@@ -1,3 +1,5 @@
+import thirdPartyLicense from "../../licenses/Rusty24h-Tizen-IPTV-Player-MIT.txt?raw";
+import { performanceSummary } from "../performance/tasks";
 import { useMemo, useState } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
@@ -706,7 +708,19 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.2.0</h2>
+              <h2>TOP PLAYER 1.3.0</h2>
+              <button
+                onClick={() => setNotice(JSON.stringify(performanceSummary()))}
+              >
+                Diagnóstico de carregamento
+              </button>
+              <p>
+                Inclui melhorias inspiradas em Tizen-IPTV-Player, Copyright ©
+                2026 Rusty24h, licença MIT.
+              </p>
+              <button onClick={() => setNotice(thirdPartyLicense)}>
+                Licença de terceiros
+              </button>
               <p>Desenvolvido por: Jefferson Leite Costa</p>
               <p>
                 Reprodutor pessoal para Samsung Smart TV · Tizen 8, 9 e 10 como

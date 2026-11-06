@@ -1,3 +1,4 @@
+import { shortEpg } from "../epg/short";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Media, Programme } from "../models";
 import { categoriesFor } from "../models/catalog";
@@ -50,10 +51,31 @@ export function LiveTV({
   const root = useRef<HTMLDivElement>(null);
   const shift = useStore((s) => s.settings.epgShift);
   const index = useMemo(() => epgIndex(epg, shift), [epg, shift]);
-  const categories = useMemo(() => categoriesFor(items, "live"), [items]);
+  const hints = useStore((s) => s.categoryHints);
+  const categories = useMemo(() => {
+    const map = new Map(categoriesFor(items, "live"));
+    for (const h of hints)
+      if (h.kind === "live" && !map.has(h.name)) map.set(h.name, 0);
+    return [...map].sort((a, b) => a[0].localeCompare(b[0], "pt-BR"));
+  }, [items, hints]);
+  const categoryIndex = useMemo(() => {
+    const map = new Map<string, Media[]>();
+    for (const m of items) {
+      let group = map.get(m.category);
+      if (!group) {
+        group = [];
+        map.set(m.category, group);
+      }
+      group.push(m);
+    }
+    return map;
+  }, [items]);
   const channels = useMemo(
     () =>
-      items.filter(
+      (category === "Todas" || category === "★ Favoritos"
+        ? items
+        : categoryIndex.get(category) || []
+      ).filter(
         (m) =>
           m.kind === "live" &&
           (category === "Todas" || category === "★ Favoritos"
@@ -64,7 +86,7 @@ export function LiveTV({
               .toLocaleLowerCase("pt-BR")
               .includes(query.toLocaleLowerCase("pt-BR"))),
       ),
-    [items, category, query],
+    [items, categoryIndex, category, query],
   );
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30000);
@@ -135,6 +157,26 @@ export function LiveTV({
       () => (current ? channelProgrammes(index, current) : []),
       [index, current],
     );
+  const sources = useStore((s) => s.sources);
+  useEffect(() => {
+    if (!current || programmes.some((p) => p.end > Date.now())) return;
+    const source = sources.find((s) => s.id === current.sourceId);
+    if (!source) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void shortEpg(source, current).then((rows) => {
+        if (cancelled || !rows.length) return;
+        useStore.setState((state) => {
+          const ids = new Set(rows.map((p) => p.id));
+          return { epg: state.epg.filter((p) => !ids.has(p.id)).concat(rows) };
+        });
+      });
+    }, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [current?.id, programmes.length, sources]);
   const guide = currentNext(programmes, now);
   const dates = [
     ...new Set(
@@ -184,7 +226,7 @@ export function LiveTV({
                       onClick={() => choose(name)}
                     >
                       <span>{name}</span>
-                      <b>{count}</b>
+                      <b>{count || "…"}</b>
                     </button>
                   ))}
               </div>

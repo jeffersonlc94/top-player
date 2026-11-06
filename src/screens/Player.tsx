@@ -1,3 +1,8 @@
+import {
+  itemPreferences,
+  saveItemPreferences,
+  type ItemPreferences,
+} from "../player/preferences";
 import { normalizeTracks, preferredTrack, type Track } from "../player/tracks";
 import { useEffect, useRef, useState } from "react";
 import type { Media } from "../models";
@@ -31,6 +36,7 @@ export function Player({
   const [status, setStatus] = useState("Conectando…"),
     [tracks, setTracks] = useState<Track[]>([]),
     [trackMenu, setTrackMenu] = useState(false),
+    [subtitleDelay, setSubtitleDelay] = useState(0),
     [selectedTracks, setSelectedTracks] = useState<Record<string, number>>({}),
     [position, setPosition] = useState(0),
     [duration, setDuration] = useState(0),
@@ -45,6 +51,14 @@ export function Player({
   statusRef.current = status;
   callbacks.current = { onClose, onChannel, onNext };
   captionRef.current = settings.subtitles;
+  const preferences = useRef<ItemPreferences>({});
+  const remember = (patch: ItemPreferences) => {
+    preferences.current = { ...preferences.current, ...patch };
+    void saveItemPreferences(item, preferences.current).catch(() => {});
+  };
+  const [subtitlesEnabled, setSubtitlesEnabled] = useState(
+    settings.subtitles.enabled,
+  );
   const preview = presentation === "preview";
   const updateRect = () => {
     const el = host.current;
@@ -99,19 +113,30 @@ export function Player({
       cueTimer: ReturnType<typeof setTimeout>,
       attempt = 0,
       failed = false,
+      attemptGeneration = 0,
+      healthySince = 0,
+      lastMovement = Date.now(),
+      lastPosition = -1,
       resume = startAt ?? (item.watched ? 0 : item.position || 0);
     const native = !!avplay() && settings.player === "auto";
-    const save = () => {
+    const save = (publish = false) => {
       const p = adapter.current?.position() || 0,
         d = adapter.current?.duration() || 0;
       if (item.kind !== "live" && p > 0) {
         resume = p;
-        void patch(item, {
-          position: p,
-          duration: d,
-          lastWatched: Date.now(),
-          watched: d > 0 && p / d > 0.95,
-        });
+        void useStore
+          .getState()
+          .saveProgress(
+            item,
+            {
+              position: p,
+              duration: d,
+              lastWatched: Date.now(),
+              watched: d > 0 && p / d > 0.95,
+            },
+            publish,
+          )
+          .catch(() => {});
       }
     };
     const fail = (reason?: string) => {
@@ -139,7 +164,10 @@ export function Player({
     };
     const start = async () => {
       failed = false;
+      const generation = ++attemptGeneration;
       setCaption("");
+      lastMovement = Date.now();
+      lastPosition = -1;
       setStatus("Conectando…");
       try {
         let url = playbackUrl(item, settings.streamFormat);
@@ -169,12 +197,61 @@ export function Player({
           url = (await r.json()).url;
         }
         if (cancelled) return;
+        preferences.current = await itemPreferences(item);
+        setSubtitleDelay(preferences.current.subtitleDelay || 0);
+        setSubtitlesEnabled(
+          preferences.current.subtitleEnabled ?? captionRef.current.enabled,
+        );
+        if (cancelled || generation !== attemptGeneration) return;
+        const discover = (rows: any[]) => {
+          if (cancelled || generation !== attemptGeneration) return;
+          const available = normalizeTracks(rows);
+          setTracks(available);
+          const current = Object.fromEntries(
+            available.filter((t) => t.active).map((t) => [t.type, t.index]),
+          );
+          if (Object.keys(current).length) setSelectedTracks(current);
+          for (const type of ["AUDIO", "TEXT"] as const) {
+            const state = useStore.getState().settings;
+            const target = preferredTrack(
+              available,
+              type,
+              type === "AUDIO"
+                ? (preferences.current.audioLanguage ?? state.audioLanguage)
+                : (preferences.current.subtitleLanguage ??
+                    state.subtitleLanguage),
+            );
+            const fallback = available.find(
+              (t) =>
+                t.type === type &&
+                t.index ===
+                  (type === "AUDIO"
+                    ? preferences.current.audioIndex
+                    : preferences.current.subtitleIndex),
+            );
+            const chosen = target || fallback;
+            if (
+              chosen &&
+              (type === "AUDIO" ||
+                (preferences.current.subtitleEnabled ??
+                  captionRef.current.enabled))
+            )
+              try {
+                adapter.current?.selectTrack(type, chosen.index);
+                setSelectedTracks((prev) => ({
+                  ...prev,
+                  [type]: chosen.index,
+                }));
+              } catch {}
+          }
+        };
         const options = {
           initialBuffer: settings.initialBuffer,
           resumeBuffer: settings.resumeBuffer,
           live: item.kind === "live",
+          onTracks: discover,
           onStatus: (value: string) => {
-            if (cancelled) return;
+            if (cancelled || generation !== attemptGeneration) return;
             setStatus(value);
             if (value === "Reproduzindo") clearTimeout(timer);
             else if (value.startsWith("Bufferizando")) {
@@ -182,9 +259,19 @@ export function Player({
               timer = setTimeout(() => fail("TIMEOUT"), 30000);
             }
           },
-          onError: fail,
+          onError: (reason?: string) => {
+            if (generation === attemptGeneration) fail(reason);
+          },
           onSubtitle: (text: string, ms: number) => {
-            if (cancelled) return;
+            if (
+              cancelled ||
+              generation !== attemptGeneration ||
+              !(
+                preferences.current.subtitleEnabled ??
+                captionRef.current.enabled
+              )
+            )
+              return;
             clearTimeout(cueTimer);
             setCaption(text);
             if (text)
@@ -194,6 +281,10 @@ export function Player({
               );
           },
           onEnd: () => {
+            if (item.kind === "live") {
+              fail("LIVE_EOF");
+              return;
+            }
             void patch(item, {
               watched: true,
               position: 0,
@@ -212,33 +303,41 @@ export function Player({
         clearTimeout(timer);
         if (cancelled) return;
         updateRect();
-        adapter.current.subtitle(captionRef.current.enabled);
-        const available = normalizeTracks(adapter.current.tracks());
-        setTracks(available);
-        for (const type of ["AUDIO", "TEXT"] as const) {
-          const target = preferredTrack(
-            available,
-            type,
-            type === "AUDIO"
-              ? useStore.getState().settings.audioLanguage
-              : useStore.getState().settings.subtitleLanguage,
-          );
-          if (target && (type === "AUDIO" || captionRef.current.enabled))
-            try {
-              adapter.current.selectTrack(type, target.index);
-              setSelectedTracks((prev) => ({ ...prev, [type]: target.index }));
-            } catch {}
-        }
+        adapter.current.subtitle(
+          preferences.current.subtitleEnabled ?? captionRef.current.enabled,
+        );
+        if (preferences.current.subtitleDelay)
+          try {
+            adapter.current.subtitleDelay?.(preferences.current.subtitleDelay);
+          } catch {}
+        discover(adapter.current.tracks());
 
+        healthySince = Date.now();
         setStatus("Reproduzindo");
         if (item.kind === "live") void patch(item, { lastWatched: Date.now() });
       } catch (error) {
+        if (generation !== attemptGeneration) return;
         fail(error instanceof Error ? error.message : "STREAM");
       }
     };
     void start();
     const interval = setInterval(() => {
+      if (
+        statusRef.current === "Reproduzindo" &&
+        healthySince &&
+        Date.now() - healthySince > 10000
+      )
+        attempt = 0;
       save();
+      const nowPosition = adapter.current?.position() || 0;
+      if (nowPosition !== lastPosition) {
+        lastMovement = Date.now();
+        lastPosition = nowPosition;
+      } else if (
+        statusRef.current === "Reproduzindo" &&
+        Date.now() - lastMovement > 30000
+      )
+        fail("TIMEOUT");
       setPosition(adapter.current?.position() || 0);
       setDuration(adapter.current?.duration() || 0);
     }, 5000);
@@ -275,10 +374,11 @@ export function Player({
     document.addEventListener("visibilitychange", hidden);
     return () => {
       cancelled = true;
+      attemptGeneration++;
       clearTimeout(timer);
       clearTimeout(cueTimer);
       clearInterval(interval);
-      save();
+      save(true);
       adapter.current?.dispose();
       document.documentElement.classList.remove("native-playback");
       document.body.classList.remove(
@@ -291,9 +391,9 @@ export function Player({
     };
   }, [item.id, startAt, settings.player]);
   useEffect(() => {
-    adapter.current?.subtitle(settings.subtitles.enabled);
-    if (!settings.subtitles.enabled) setCaption("");
-  }, [settings.subtitles.enabled]);
+    adapter.current?.subtitle(subtitlesEnabled);
+    if (!subtitlesEnabled) setCaption("");
+  }, [subtitlesEnabled]);
   useEffect(() => {
     if (preview || trackMenu) {
       setControls(true);
@@ -341,7 +441,11 @@ export function Player({
     >
       <object type="application/avplayer" className="av-object" />
       <video ref={video} playsInline />
-      <Subtitle text={caption} style={settings.subtitles} preview={preview} />
+      <Subtitle
+        text={caption}
+        style={{ ...settings.subtitles, enabled: subtitlesEnabled }}
+        preview={preview}
+      />
       {trackMenu && !preview && (
         <section
           className="track-panel surface"
@@ -358,6 +462,30 @@ export function Player({
           }}
         >
           <h2>Áudio e legendas</h2>
+          <div className="actions">
+            <span>Sincronia: {subtitleDelay} ms</span>
+            {[-250, 250].map((delta) => (
+              <button
+                key={delta}
+                onClick={() => {
+                  const value = Math.max(
+                    -5000,
+                    Math.min(5000, subtitleDelay + delta),
+                  );
+                  try {
+                    if (!adapter.current?.subtitleDelay) throw Error();
+                    adapter.current.subtitleDelay(value);
+                    setSubtitleDelay(value);
+                    remember({ subtitleDelay: value });
+                  } catch {
+                    setStatus("Sincronia indisponível neste formato");
+                  }
+                }}
+              >
+                {delta > 0 ? "+250 ms" : "−250 ms"}
+              </button>
+            ))}
+          </div>
           <button onClick={() => setTrackMenu(false)}>Concluir</button>
           {(["AUDIO", "TEXT"] as const).map((type) => {
             const rows = tracks.filter((t) => t.type === type);
@@ -367,16 +495,18 @@ export function Player({
                   <h3>{type === "AUDIO" ? "Áudio" : "Legendas"}</h3>
                   {type === "TEXT" && (
                     <button
-                      aria-pressed={!settings.subtitles.enabled}
-                      onClick={() =>
+                      aria-pressed={!subtitlesEnabled}
+                      onClick={() => {
+                        setSubtitlesEnabled(false);
+                        remember({ subtitleEnabled: false });
                         void useStore.getState().configure({
                           ...useStore.getState().settings,
                           subtitles: {
                             ...settings.subtitles,
                             enabled: false,
                           },
-                        })
-                      }
+                        });
+                      }}
                     >
                       Desativadas
                     </button>
@@ -386,11 +516,24 @@ export function Player({
                       key={t.index}
                       aria-pressed={
                         selectedTracks[type] === t.index &&
-                        (type === "AUDIO" || settings.subtitles.enabled)
+                        (type === "AUDIO" || subtitlesEnabled)
                       }
                       onClick={() => {
                         try {
                           adapter.current?.selectTrack(type, t.index);
+                          if (type === "TEXT") setSubtitlesEnabled(true);
+                          remember(
+                            type === "AUDIO"
+                              ? {
+                                  audioLanguage: t.language,
+                                  audioIndex: t.index,
+                                }
+                              : {
+                                  subtitleLanguage: t.language,
+                                  subtitleIndex: t.index,
+                                  subtitleEnabled: true,
+                                },
+                          );
                           setSelectedTracks((prev) => ({
                             ...prev,
                             [type]: t.index,

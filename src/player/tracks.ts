@@ -4,6 +4,7 @@ export interface Track {
   language: string;
   label: string;
   codec?: string;
+  active?: boolean;
 }
 const aliases: Record<string, string> = {
   por: "pt",
@@ -76,13 +77,28 @@ export function normalizeTracks(rows: any[]): Track[] {
           typeof t.extra_info === "string"
             ? JSON.parse(t.extra_info)
             : t.extra_info || {};
-      } catch {}
+      } catch {
+        if (typeof t.extra_info === "string")
+          for (const pair of t.extra_info.split(/[;,]/)) {
+            const match = pair.match(
+              /^\s*([\w]+)\s*[:=]\s*["']?([^"']+?)["']?\s*$/,
+            );
+            if (match) extra[match[1]] = match[2];
+          }
+      }
       const language = languageCode(
-        t.language || extra.language || extra.track_lang || extra.lang,
+        t.language ||
+          extra.language ||
+          extra.Language ||
+          extra.track_lang ||
+          extra.Track_Lang ||
+          extra.lang ||
+          extra.iso639_2,
       );
       return {
         type: t.type,
         index: Number(t.index),
+        active: t.active === true,
         language,
         label:
           languageName(language) ||

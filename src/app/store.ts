@@ -11,6 +11,7 @@ import {
 } from "../models";
 import { importSource } from "../providers";
 interface State {
+  categoryHints: { sourceId: string; kind: Media["kind"]; name: string }[];
   items: Media[];
   sources: Source[];
   epg: Programme[];
@@ -21,6 +22,13 @@ interface State {
     addresses: string[];
     peers: { endpoint?: string }[];
   } | null;
+  cancelImport: () => void;
+  catalogLoading: boolean;
+  saveProgress: (
+    m: Media,
+    p: Partial<Media>,
+    publish?: boolean,
+  ) => Promise<void>;
   busy: boolean;
   message: string;
   load: () => Promise<void>;
@@ -29,18 +37,39 @@ interface State {
   configure: (s: Settings) => Promise<void>;
   updateEpg: (s: Source) => Promise<void>;
 }
+let importController: AbortController | undefined;
+const writes = new Map<string, Promise<Media>>();
+function persistMedia(m: Media, p: Partial<Media>) {
+  const task = (writes.get(m.id) || Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      const previous = await db.media.get(m.id);
+      const next = { ...m, ...previous, ...p };
+      await db.media.put(next);
+      return next;
+    });
+  writes.set(m.id, task);
+  void task
+    .finally(() => {
+      if (writes.get(m.id) === task) writes.delete(m.id);
+    })
+    .catch(() => {});
+  return task;
+}
 export const useStore = create<State>((set, get) => ({
+  categoryHints: [],
   items: [],
   sources: [],
   epg: [],
   settings: defaults,
   vpnProfile: null,
   managerStatus: "Aguardando conexão",
+  cancelImport: () => importController?.abort(),
+  catalogLoading: false,
   busy: false,
   message: "",
   load: async () => {
-    const [items, sources, epg, settings] = await Promise.all([
-      loadCatalog(),
+    const [sources, epg, settings] = await Promise.all([
       db.sources.toArray(),
       db.epg.toArray(),
       db.settings.get("main"),
@@ -57,18 +86,62 @@ export const useStore = create<State>((set, get) => ({
         merged.accent = defaults.accent;
       await db.settings.put({ id: "main", value: merged });
     }
-    set({ items, sources, epg, settings: merged });
+    set({ sources, epg, settings: merged, catalogLoading: true });
+    try {
+      const items = await loadCatalog((items, complete) =>
+        set({ items, catalogLoading: !complete }),
+      );
+      set({ items });
+    } finally {
+      set({ catalogLoading: false });
+    }
   },
   refresh: async (s) => {
-    if (get().busy) return;
-    set({ busy: true, message: "Atualizando fonte…" });
+    if (get().busy || get().catalogLoading) return;
+    importController = new AbortController();
+    const signal = importController.signal;
+    const before = get().items;
+    const preview = before.every((m) => m.sourceId !== s.id);
+    let provisional: Media[] = [];
+    let lastBatch = 0;
+    set({
+      busy: true,
+      message: "Atualizando fonte…",
+      sources: get().sources.some((x) => x.id === s.id)
+        ? get().sources
+        : get().sources.concat(s),
+    });
     try {
-      const items = await importSource(s);
+      const items = await importSource(s, {
+        signal,
+        onBatch: (batch) => {
+          if (!preview) return;
+          provisional.push(...batch);
+          if (performance.now() - lastBatch > 750) {
+            set({ items: before.concat(provisional) });
+            lastBatch = performance.now();
+          }
+        },
+        onCategories: (kind, names) =>
+          set({
+            categoryHints: get()
+              .categoryHints.filter(
+                (h) => h.sourceId !== s.id || h.kind !== kind,
+              )
+              .concat(names.map((name) => ({ sourceId: s.id, kind, name }))),
+            message: `Carregando ${kind === "live" ? "canais" : kind === "movie" ? "filmes" : "séries"}: ${names.length} categorias`,
+          }),
+      });
+      signal.throwIfAborted();
       const total = items.length;
-      await replaceCatalog(s.id, items, (done, count) =>
-        set({
-          message: `Salvando catálogo: ${done.toLocaleString("pt-BR")} / ${count.toLocaleString("pt-BR")}`,
-        }),
+      await replaceCatalog(
+        s.id,
+        items,
+        (done, count) =>
+          set({
+            message: `Salvando catálogo: ${done.toLocaleString("pt-BR")} / ${count.toLocaleString("pt-BR")}`,
+          }),
+        signal,
       );
       items.length = 0;
       await db.sources.put({ ...s, updated: Date.now() });
@@ -91,12 +164,18 @@ export const useStore = create<State>((set, get) => ({
         message: `${total} itens importados${epgWarning ? " · EPG indisponível; catálogo preservado" : ""}`,
       });
     } catch {
+      if (preview) set({ items: before });
       set({
-        message:
-          "Falha na fonte. Verifique URL, autorização, formato e acesso de rede/CORS.",
+        message: signal.aborted
+          ? "Importação cancelada; catálogo anterior preservado"
+          : "Falha na fonte. Verifique URL, autorização, formato e acesso de rede/CORS.",
       });
     } finally {
-      set({ busy: false });
+      importController = undefined;
+      set({
+        busy: false,
+        categoryHints: get().categoryHints.filter((h) => h.sourceId !== s.id),
+      });
     }
   },
   updateEpg: async (source) => {
@@ -119,17 +198,18 @@ export const useStore = create<State>((set, get) => ({
     }
   },
   patch: async (m, p) => {
-    const previous = await db.media.get(m.id);
-    const next = {
-      ...m,
-      ...previous,
+    const next = await persistMedia(m, {
       ...p,
       ...(p.kind ? { customized: true } : {}),
-    };
-    await db.media.put(next);
+    });
     set({
       items: get().items.map((i) => (i.id === m.id ? next : i)),
     });
+  },
+  saveProgress: async (m, p, publish = false) => {
+    const next = await persistMedia(m, p);
+    if (publish)
+      set({ items: get().items.map((i) => (i.id === m.id ? next : i)) });
   },
   configure: async (settings) => {
     await db.settings.put({ id: "main", value: settings });
