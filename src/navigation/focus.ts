@@ -40,7 +40,7 @@ export function installRemote(back: () => void) {
     const root = document.querySelector('[role="dialog"]') || document;
     const items = Array.from(
       root.querySelectorAll<HTMLElement>(
-        "button,input,select,textarea,a[href]",
+        'button,input,select,textarea,a[href],[tabindex="0"]',
       ),
     ).filter(
       (el) =>

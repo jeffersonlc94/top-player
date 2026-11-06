@@ -63,12 +63,14 @@ export class Html5VideoAdapter implements PlayerAdapter {
         index: i,
         language: t.language,
         label: t.label,
+        active: !!t.enabled,
       })),
       ...Array.from(this.video.textTracks).map((t, i) => ({
         type: "TEXT",
         index: i,
         language: t.language,
         label: t.label,
+        active: t.mode === "showing" || (this.enabled && this.selected === i),
       })),
     ];
   }

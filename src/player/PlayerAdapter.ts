@@ -3,7 +3,7 @@ export interface PlayerAdapter {
   play(): void;
   pause(): void;
   stop(): void;
-  seek(ms: number): void;
+  seek(ms: number): void | Promise<void>;
   position(): number;
   duration(): number;
   tracks(): any[];

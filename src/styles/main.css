@@ -1878,3 +1878,123 @@ input[type="file"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* Player: one visible track section and a focusable, deferred-seek timeline. */
+.track-panel {
+  width: 22rem;
+  max-width: 34vw;
+  max-height: 68vh;
+  padding: 0.8rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.track-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.track-panel header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.track-panel header button {
+  width: auto;
+  font-size: 0.75rem;
+  margin: 0;
+  min-height: 2rem;
+}
+.track-panel .track-tabs {
+  display: flex;
+  gap: 0.4rem;
+}
+.track-panel .track-tabs button {
+  flex: 1;
+  text-align: center;
+}
+.track-panel .track-options {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.2rem 0.3rem;
+}
+.track-panel .track-options h3 {
+  font-size: 0.85rem;
+  margin: 0.2rem 0 0.5rem;
+}
+.track-panel button {
+  font-size: 0.82rem;
+  min-height: 2.1rem;
+  padding: 0.45rem 0.6rem;
+}
+.track-panel .track-limitation {
+  font-size: 0.7rem;
+  color: #bbbcc5;
+  margin: 0.6rem 0 0.2rem;
+}
+.track-sync-toggle {
+  flex: 0 0 auto;
+}
+.timeline {
+  width: 100%;
+  margin: 0.5rem 0 0.8rem;
+}
+.timeline-focus {
+  padding: 0.8rem 0.3rem 0.3rem;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  outline: none;
+}
+.timeline-focus:focus {
+  border-color: var(--accent);
+  background: #15161cbb;
+}
+.timeline-rail {
+  position: relative;
+  height: 0.4rem;
+  background: #696a72;
+  border-radius: 1rem;
+  margin: 0.3rem 0.3rem 1rem;
+}
+.timeline-played {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+}
+.timeline-marker {
+  position: absolute;
+  top: 50%;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: white;
+  transform: translate(-50%, -50%);
+}
+.timeline-focus:focus .timeline-marker {
+  width: 1rem;
+  height: 1rem;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px #fff;
+}
+.timeline-times {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-times strong {
+  font-weight: 500;
+  font-size: 0.75rem;
+  color: #ddd;
+}
+.timeline.is-scrubbing .timeline-times strong {
+  color: var(--accent);
+}
+.player:not(.show-controls) .timeline-focus {
+  pointer-events: none;
+}

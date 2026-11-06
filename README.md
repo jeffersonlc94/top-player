@@ -122,3 +122,13 @@ Séries mantêm o cabeçalho e a capa fixos enquanto temporadas/episódios rolam
 Validação automatizada: 48 testes de lógica e 13 de navegador.
 
 O monitor de conexão com o painel inicia em paralelo à leitura do catálogo. Durante importação/carregamento, envia apenas o estado de conexão, sem aplicar alterações de fontes.
+
+## Player 1.5.0
+
+A barra de progresso recebe foco pelo controle remoto. Esquerda/direita preparam um destino em passos de 10 segundos; segurar a seta acelera para passos de 30 e 120 segundos. Apenas OK executa uma busca AVPlay, aguardando confirmação. Voltar cancela o destino sem buscar; fora da seleção, Voltar sai da reprodução. O controle Reproduzir/Pausar é único; os atalhos −10/+30 segundos permanecem disponíveis.
+
+Áudio e Legendas têm seções separadas e recolhíveis. Sincronização fica recolhida, com adiantar, atrasar e restaurar. A lista interna rola sem crescer além da tela, mantém o foco visível e fecha por Voltar sem reabrir o vídeo. As faixas são reconsultadas após carregamento e com o menu aberto; um valor indefinido não encobre outro campo com idioma válido.
+
+Na Samsung Tizen 9, Zona de Combate (2021) reportou `por` no primeiro áudio e idioma vazio no segundo áudio e nas três legendas, tanto em getTotalTrackInfo quanto em getCurrentStreamInfo. Não é possível deduzir esses idiomas a partir dos índices; a interface informa a limitação do retorno da fonte/AVPlay. Isso não comprova que o arquivo original não contenha tags que o AVPlay deixa de expor. A documentação oficial descreve language/track_lang e as restrições por estado e formato: https://developer.samsung.com/smarttv/develop/guides/multimedia/subtitles.html e https://developer.samsung.com/smarttv/develop/api-references/samsung-product-api-references/avplay-api.html.
+
+Verificações nativas: seis movimentos do marcador preservaram a posição de reprodução antes de OK; destino de 91 segundos confirmado, seguido por PLAYING com avanço normal. Cancelamento preservou a posição; troca real de áudio 1→2→1 e legenda index 5 confirmada pelo AVPlay. Menu com uma seção visível e fechamento por Voltar sem interromper o vídeo. Testes: 52 de lógica e 13 no navegador. Os demais formatos dependem dos arquivos e do suporte do aparelho; não há garantia de metadados ausentes.

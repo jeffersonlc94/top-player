@@ -782,7 +782,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.4.2</h2>
+              <h2>TOP PLAYER 1.5.0</h2>
               <button
                 onClick={() => setNotice(JSON.stringify(performanceSummary()))}
               >

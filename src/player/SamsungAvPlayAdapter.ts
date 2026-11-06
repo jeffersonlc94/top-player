@@ -8,6 +8,7 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
   private generation = 0;
   private trackSignature = "";
   private lastTracks = 0;
+  private seekCancel?: () => void;
   private rect = { x: 0, y: 0, width: 1920, height: 1080 };
   constructor(private options: PlayerOptions) {}
   async open(url: string, position = 0) {
@@ -102,12 +103,35 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     if (["READY", "PLAYING", "PAUSED"].includes(this.api.getState()))
       this.api.stop();
   }
-  seek(ms: number) {
+  seek(ms: number): Promise<void> {
     if (
-      !this.options.live &&
-      ["PLAYING", "PAUSED"].includes(this.api.getState())
+      this.options.live ||
+      !["PLAYING", "PAUSED"].includes(this.api.getState()) ||
+      !this.duration()
     )
-      this.api.seekTo(Math.max(0, Math.min(ms, this.duration())));
+      return Promise.reject(Error("Busca indisponível"));
+    if (this.seekCancel) return Promise.reject(Error("Busca em andamento"));
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (error?: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.seekCancel = undefined;
+        error ? reject(Error("Falha na busca")) : resolve();
+      };
+      const timer = setTimeout(() => finish(true), 10000);
+      this.seekCancel = () => finish(true);
+      try {
+        this.api.seekTo(
+          Math.max(0, Math.min(ms, this.duration())),
+          () => finish(),
+          () => finish(true),
+        );
+      } catch (error) {
+        finish(error);
+      }
+    });
   }
   position() {
     try {
@@ -133,7 +157,9 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
       } catch {}
       return rows.map((t: any) => {
         const selected = current.find(
-          (c: any) => c.type === t.type && c.index === t.index,
+          (c: any) =>
+            String(c.type).toUpperCase() === String(t.type).toUpperCase() &&
+            Number(c.index) === Number(t.index),
         );
         const parse = (v: any) => {
           try {
@@ -162,7 +188,13 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     }
   }
   selectTrack(type: string, index: number) {
-    this.api.setSelectTrack(type, index);
+    const restorePause = type === "AUDIO" && this.api.getState() === "PAUSED";
+    if (restorePause) this.api.play();
+    try {
+      this.api.setSelectTrack(type, index);
+    } finally {
+      if (restorePause) this.api.pause();
+    }
   }
   subtitle(show: boolean) {
     this.api.setSilentSubtitle(this.options.onSubtitle ? true : !show);
@@ -177,6 +209,7 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     this.api.setSubtitlePosition(ms);
   }
   dispose() {
+    this.seekCancel?.();
     this.disposed = true;
     this.generation++;
     try {

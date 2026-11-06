@@ -1,3 +1,5 @@
+import { Timeline } from "../components/Timeline";
+import { TrackMenu } from "../components/TrackMenu";
 import {
   itemPreferences,
   saveItemPreferences,
@@ -36,7 +38,6 @@ export function Player({
   const [status, setStatus] = useState("Conectando…"),
     [tracks, setTracks] = useState<Track[]>([]),
     [trackMenu, setTrackMenu] = useState(false),
-    [syncOpen, setSyncOpen] = useState(false),
     [subtitleDelay, setSubtitleDelay] = useState(0),
     [selectedTracks, setSelectedTracks] = useState<Record<string, number>>({}),
     [position, setPosition] = useState(0),
@@ -52,6 +53,7 @@ export function Player({
   statusRef.current = status;
   callbacks.current = { onClose, onChannel, onNext };
   captionRef.current = settings.subtitles;
+  const rediscover = useRef<(rows: any[]) => void>(() => {});
   const preferences = useRef<ItemPreferences>({});
   const remember = (patch: ItemPreferences) => {
     preferences.current = { ...preferences.current, ...patch };
@@ -118,6 +120,7 @@ export function Player({
       healthySince = 0,
       lastMovement = Date.now(),
       lastPosition = -1,
+      lastSave = 0,
       resume = startAt ?? (item.watched ? 0 : item.position || 0);
     const native = !!avplay() && settings.player === "auto";
     const save = (publish = false) => {
@@ -167,6 +170,8 @@ export function Player({
       failed = false;
       const generation = ++attemptGeneration;
       setCaption("");
+      setTracks([]);
+      setSelectedTracks({});
       lastMovement = Date.now();
       lastPosition = -1;
       setStatus("Conectando…");
@@ -204,10 +209,20 @@ export function Player({
           preferences.current.subtitleEnabled ?? captionRef.current.enabled,
         );
         if (cancelled || generation !== attemptGeneration) return;
+        const applied: Record<string, number> = {};
         const discover = (rows: any[]) => {
           if (cancelled || generation !== attemptGeneration) return;
           const available = normalizeTracks(rows);
-          setTracks(available);
+          setTracks((previous) =>
+            available.map((t) => {
+              const known = previous.find(
+                (p) => p.type === t.type && p.index === t.index,
+              );
+              return !t.language && known?.language
+                ? { ...t, language: known.language, label: known.label }
+                : t;
+            }),
+          );
           const current = Object.fromEntries(
             available.filter((t) => t.active).map((t) => [t.type, t.index]),
           );
@@ -233,12 +248,15 @@ export function Player({
             const chosen = target || fallback;
             if (
               chosen &&
+              applied[type] !== chosen.index &&
               (type === "AUDIO" ||
                 (preferences.current.subtitleEnabled ??
                   captionRef.current.enabled))
             )
               try {
-                adapter.current?.selectTrack(type, chosen.index);
+                if (current[type] !== chosen.index)
+                  adapter.current?.selectTrack(type, chosen.index);
+                applied[type] = chosen.index;
                 setSelectedTracks((prev) => ({
                   ...prev,
                   [type]: chosen.index,
@@ -246,6 +264,7 @@ export function Player({
               } catch {}
           }
         };
+        rediscover.current = discover;
         const options = {
           initialBuffer: settings.initialBuffer,
           resumeBuffer: settings.resumeBuffer,
@@ -312,6 +331,8 @@ export function Player({
             adapter.current.subtitleDelay?.(preferences.current.subtitleDelay);
           } catch {}
         discover(adapter.current.tracks());
+        setDuration(adapter.current.duration());
+        setPosition(adapter.current.position());
 
         healthySince = Date.now();
         setStatus("Reproduzindo");
@@ -329,7 +350,10 @@ export function Player({
         Date.now() - healthySince > 10000
       )
         attempt = 0;
-      save();
+      if (Date.now() - lastSave >= 5000) {
+        save();
+        lastSave = Date.now();
+      }
       const nowPosition = adapter.current?.position() || 0;
       if (nowPosition !== lastPosition) {
         lastMovement = Date.now();
@@ -341,7 +365,7 @@ export function Player({
         fail("TIMEOUT");
       setPosition(adapter.current?.position() || 0);
       setDuration(adapter.current?.duration() || 0);
-    }, 5000);
+    }, 1000);
     const keys = (e: KeyboardEvent) => {
       try {
         if ([10252, 415, 19].includes(e.keyCode) || e.key === " ") {
@@ -357,9 +381,13 @@ export function Player({
         if (e.keyCode === 427) callbacks.current.onChannel(1);
         if (e.keyCode === 428) callbacks.current.onChannel(-1);
         if (e.keyCode === 417)
-          adapter.current?.seek((adapter.current?.position() || 0) + 30000);
+          void Promise.resolve(
+            adapter.current?.seek((adapter.current?.position() || 0) + 30000),
+          ).catch(() => setStatus("Busca indisponível neste formato"));
         if (e.keyCode === 412)
-          adapter.current?.seek((adapter.current?.position() || 0) - 10000);
+          void Promise.resolve(
+            adapter.current?.seek((adapter.current?.position() || 0) - 10000),
+          ).catch(() => setStatus("Busca indisponível neste formato"));
       } catch {
         setStatus("Operação indisponível neste formato");
       }
@@ -381,6 +409,7 @@ export function Player({
       clearInterval(interval);
       save(true);
       adapter.current?.dispose();
+      adapter.current = null;
       document.documentElement.classList.remove("native-playback");
       document.body.classList.remove(
         "native-playback",
@@ -405,7 +434,10 @@ export function Player({
       setControls(true);
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (statusRef.current === "Reproduzindo") {
+        if (
+          statusRef.current === "Reproduzindo" &&
+          !host.current?.querySelector(".timeline-focus:focus")
+        ) {
           setControls(false);
           if (host.current?.contains(document.activeElement))
             (document.activeElement as HTMLElement)?.blur();
@@ -421,8 +453,89 @@ export function Player({
       document.removeEventListener("mousemove", show);
     };
   }, [preview, item.id, trackMenu]);
-  const seek = (delta: number) =>
-    adapter.current?.seek((adapter.current?.position() || 0) + delta);
+  const closeTracks = () => {
+    setTrackMenu(false);
+    requestAnimationFrame(() =>
+      host.current?.querySelector<HTMLElement>(".track-trigger")?.focus(),
+    );
+  };
+  const togglePlayback = () => {
+    try {
+      if (statusRef.current === "Pausado") {
+        adapter.current?.play();
+        setStatus("Reproduzindo");
+      } else {
+        adapter.current?.pause();
+        setStatus("Pausado");
+      }
+    } catch {
+      setStatus("Operação indisponível neste formato");
+    }
+  };
+  const commitSeek = async (ms: number) => {
+    const player = adapter.current;
+    if (!player) throw Error();
+    await player.seek(ms);
+    if (adapter.current !== player) throw Error();
+    player.play();
+    setPosition(ms);
+    setStatus("Reproduzindo");
+  };
+  const seek = (delta: number) => {
+    void commitSeek((adapter.current?.position() || 0) + delta).catch(() =>
+      setStatus("Busca indisponível neste formato"),
+    );
+  };
+  useEffect(() => {
+    const show = (e: KeyboardEvent) => {
+      if (preview || controls || e.key !== "Enter") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setControls(true);
+      requestAnimationFrame(() =>
+        host.current?.querySelector<HTMLElement>(".play-toggle")?.focus(),
+      );
+    };
+    document.addEventListener("keydown", show, true);
+    return () => document.removeEventListener("keydown", show, true);
+  }, [controls, preview]);
+  useEffect(() => {
+    if (!trackMenu) return;
+    rediscover.current(adapter.current?.tracks() || []);
+    const t = setInterval(
+      () => rediscover.current(adapter.current?.tracks() || []),
+      2000,
+    );
+    return () => clearInterval(t);
+  }, [trackMenu]);
+  const selectTrack = (t: Track) => {
+    try {
+      adapter.current?.selectTrack(t.type, t.index);
+      if (t.type === "TEXT") setSubtitlesEnabled(true);
+      remember(
+        t.type === "AUDIO"
+          ? { audioLanguage: t.language, audioIndex: t.index }
+          : {
+              subtitleLanguage: t.language,
+              subtitleIndex: t.index,
+              subtitleEnabled: true,
+            },
+      );
+      setSelectedTracks((prev) => ({ ...prev, [t.type]: t.index }));
+      const current = useStore.getState().settings;
+      void useStore.getState().configure({
+        ...current,
+        ...(t.type === "AUDIO"
+          ? { audioLanguage: t.language }
+          : {
+              subtitleLanguage: t.language,
+              subtitles: { ...current.subtitles, enabled: true },
+            }),
+      });
+    } catch {
+      setStatus("Faixa indisponível neste formato");
+    }
+  };
   return (
     <div
       ref={host}
@@ -448,182 +561,34 @@ export function Player({
         preview={preview}
       />
       {trackMenu && !preview && (
-        <section
-          className="track-panel surface"
-          aria-label="Opções de reprodução"
-          onKeyDown={(e) => {
-            if (e.key === "Escape" || e.keyCode === 10009) {
-              e.preventDefault();
-              e.stopPropagation();
-              setTrackMenu(false);
-              host.current
-                ?.querySelector<HTMLElement>("[aria-expanded]")
-                ?.focus();
-            } else if (e.key.startsWith("Arrow")) {
-              e.preventDefault();
-              e.stopPropagation();
-              if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                const buttons = [
-                  ...e.currentTarget.querySelectorAll<HTMLButtonElement>(
-                    "button:not(:disabled)",
-                  ),
-                ];
-                const index = buttons.indexOf(
-                  document.activeElement as HTMLButtonElement,
-                );
-                const next =
-                  buttons[
-                    Math.max(
-                      0,
-                      Math.min(
-                        buttons.length - 1,
-                        index + (e.key === "ArrowDown" ? 1 : -1),
-                      ),
-                    )
-                  ];
-                next?.focus();
-                next?.scrollIntoView({ block: "nearest" });
-              }
+        <TrackMenu
+          tracks={tracks}
+          selected={selectedTracks}
+          enabled={subtitlesEnabled}
+          delay={subtitleDelay}
+          onSelect={selectTrack}
+          onClose={closeTracks}
+          onDisable={() => {
+            setSubtitlesEnabled(false);
+            remember({ subtitleEnabled: false });
+            const current = useStore.getState().settings;
+            void useStore.getState().configure({
+              ...current,
+              subtitles: { ...current.subtitles, enabled: false },
+            });
+          }}
+          onDelay={(ms) => {
+            try {
+              if (!adapter.current?.subtitleDelay) throw Error();
+              const value = Math.max(-5000, Math.min(5000, ms));
+              adapter.current.subtitleDelay(value);
+              setSubtitleDelay(value);
+              remember({ subtitleDelay: value });
+            } catch {
+              setStatus("Sincronização indisponível neste formato");
             }
           }}
-        >
-          <h2>Áudio e legendas</h2>
-          <button
-            className="track-done"
-            onClick={() => {
-              setTrackMenu(false);
-              host.current
-                ?.querySelector<HTMLElement>("[aria-expanded]")
-                ?.focus();
-            }}
-          >
-            Concluir
-          </button>
-          {(["AUDIO", "TEXT"] as const).map((type) => {
-            const rows = tracks.filter((t) => t.type === type);
-            return (
-              rows.length > 0 && (
-                <div key={type}>
-                  <h3>{type === "AUDIO" ? "Áudio" : "Legendas"}</h3>
-                  {type === "TEXT" && (
-                    <button
-                      aria-pressed={!subtitlesEnabled}
-                      onClick={() => {
-                        setSubtitlesEnabled(false);
-                        remember({ subtitleEnabled: false });
-                        void useStore.getState().configure({
-                          ...useStore.getState().settings,
-                          subtitles: {
-                            ...settings.subtitles,
-                            enabled: false,
-                          },
-                        });
-                      }}
-                    >
-                      Desativadas
-                    </button>
-                  )}
-                  {rows.map((t) => (
-                    <button
-                      key={t.index}
-                      aria-pressed={
-                        selectedTracks[type] === t.index &&
-                        (type === "AUDIO" || subtitlesEnabled)
-                      }
-                      onClick={() => {
-                        try {
-                          adapter.current?.selectTrack(type, t.index);
-                          if (type === "TEXT") setSubtitlesEnabled(true);
-                          remember(
-                            type === "AUDIO"
-                              ? {
-                                  audioLanguage: t.language,
-                                  audioIndex: t.index,
-                                }
-                              : {
-                                  subtitleLanguage: t.language,
-                                  subtitleIndex: t.index,
-                                  subtitleEnabled: true,
-                                },
-                          );
-                          setSelectedTracks((prev) => ({
-                            ...prev,
-                            [type]: t.index,
-                          }));
-                          const current = useStore.getState().settings;
-                          void useStore.getState().configure({
-                            ...current,
-                            ...(type === "AUDIO"
-                              ? { audioLanguage: t.language }
-                              : {
-                                  subtitleLanguage: t.language,
-                                  subtitles: {
-                                    ...current.subtitles,
-                                    enabled: true,
-                                  },
-                                }),
-                          });
-                        } catch {
-                          setStatus("Faixa indisponível neste formato");
-                        }
-                      }}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              )
-            );
-          })}
-          {!!tracks.some((t) => t.type === "TEXT") && subtitlesEnabled && (
-            <div className="subtitle-sync">
-              <button
-                aria-expanded={syncOpen}
-                onClick={() => setSyncOpen((v) => !v)}
-              >
-                Ajustar tempo da legenda
-              </button>
-              {syncOpen && (
-                <div>
-                  {" "}
-                  <div className="actions">
-                    <p>
-                      Ajuste apenas se a legenda aparecer antes ou depois da
-                      fala. Cada passo equivale a um quarto de segundo.
-                    </p>
-                    <span>
-                      Deslocamento:{" "}
-                      {(subtitleDelay / 1000).toLocaleString("pt-BR")} s
-                    </span>
-                    {[-250, 250].map((delta) => (
-                      <button
-                        key={delta}
-                        onClick={() => {
-                          const value = Math.max(
-                            -5000,
-                            Math.min(5000, subtitleDelay + delta),
-                          );
-                          try {
-                            if (!adapter.current?.subtitleDelay) throw Error();
-                            adapter.current.subtitleDelay(value);
-                            setSubtitleDelay(value);
-                            remember({ subtitleDelay: value });
-                          } catch {
-                            setStatus("Sincronia indisponível neste formato");
-                          }
-                        }}
-                      >
-                        {delta > 0
-                          ? "Atrasar legenda · 0,25 s"
-                          : "Adiantar legenda · 0,25 s"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </section>
+        />
       )}
       <div className="player-controls">
         <span className="eyebrow">
@@ -636,44 +601,27 @@ export function Player({
         <h1>{item.title}</h1>
         <p role="status">{status}</p>
         {item.kind !== "live" && (
-          <>
-            <progress max={duration || 1} value={position} />
-            <p>
-              {new Date(position).toISOString().slice(11, 19)} /{" "}
-              {new Date(duration).toISOString().slice(11, 19)}
-            </p>
-          </>
+          <Timeline
+            position={position}
+            duration={duration}
+            onCommit={commitSeek}
+            onActivity={() => setControls(true)}
+          />
         )}
         <div className="actions">
-          <button autoFocus={!preview} onClick={onClose}>
-            {preview
-              ? "■ Parar prévia"
-              : item.kind === "live"
-                ? "← Voltar aos canais"
-                : "← Fechar"}
-          </button>
+          {preview ? (
+            <button onClick={onClose}>■ Parar prévia</button>
+          ) : (
+            <button className="play-toggle" autoFocus onClick={togglePlayback}>
+              {status === "Pausado" ? "Reproduzir" : "Pausar"}
+            </button>
+          )}
           {preview ? (
             <button className="primary" onClick={onFullscreen}>
               ⛶ Tela cheia
             </button>
           ) : (
             <>
-              <button
-                onClick={() => {
-                  adapter.current?.play();
-                  setStatus("Reproduzindo");
-                }}
-              >
-                Reproduzir
-              </button>
-              <button
-                onClick={() => {
-                  adapter.current?.pause();
-                  setStatus("Pausado");
-                }}
-              >
-                Pausar
-              </button>
               {item.kind !== "live" && (
                 <>
                   <button onClick={() => seek(-10000)}>−10 s</button>
@@ -682,21 +630,9 @@ export function Player({
               )}
               {tracks.length > 0 && (
                 <button
+                  className="track-trigger"
                   aria-expanded={trackMenu}
-                  onClick={() => {
-                    setTrackMenu((v) => !v);
-                    setSyncOpen(false);
-                    requestAnimationFrame(() =>
-                      (
-                        host.current?.querySelector<HTMLElement>(
-                          '.track-panel [aria-pressed="true"]',
-                        ) ||
-                        host.current?.querySelector<HTMLElement>(
-                          ".track-panel button",
-                        )
-                      )?.focus(),
-                    );
-                  }}
+                  onClick={() => setTrackMenu((v) => !v)}
                 >
                   ⚙ Áudio e legendas
                 </button>

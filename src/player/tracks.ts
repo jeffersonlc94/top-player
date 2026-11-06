@@ -116,17 +116,20 @@ export function normalizeTracks(rows: any[]): Track[] {
           value,
         ]),
       );
-      const language = languageCode(
-        t.language ||
-          fields.language ||
-          fields.track_lang ||
-          fields.lang ||
-          fields.language_code ||
-          fields.iso639_2 ||
-          fields.iso639 ||
-          (fields.tags as any)?.language ||
+      const language =
+        [
+          t.language,
+          fields.language,
+          fields.track_lang,
+          fields.lang,
+          fields.language_code,
+          fields.iso639_2,
+          fields.iso639,
+          (fields.tags as any)?.language,
           t.label,
-      );
+        ]
+          .map(languageCode)
+          .find((code) => !!languageName(code)) || "";
       return {
         type: t.type,
         index: Number(t.index),

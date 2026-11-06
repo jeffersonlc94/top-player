@@ -199,8 +199,9 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
         close() {
           w.playerProbe.state = "NONE";
         },
-        seekTo(ms: number) {
+        seekTo(ms: number, success?: () => void) {
           w.playerProbe.seeks.push(ms);
+          success?.();
         },
         getCurrentTime() {
           return 120000;
@@ -292,11 +293,10 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
     .getByRole("button", { name: "Português (Portugal)", exact: true })
     .click();
   await expect(
-    page.getByRole("button", { name: "Português (Portugal)", exact: true }),
+    page.getByRole("button", { name: /Português \(Portugal\)/ }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(
-    page.getByRole("button", { name: "Inglês", exact: true }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Legendas", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Inglês/ })).toBeVisible();
   await expect(page.getByText("Deslocamento:", { exact: false })).toHaveCount(
     0,
   );
@@ -307,13 +307,43 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   const panel = await page.locator(".track-panel").boundingBox();
   expect(panel!.width).toBeLessThanOrEqual(1920 * 0.34);
   await page.getByRole("button", { name: "Concluir", exact: true }).click();
-  await page.getByRole("button", { name: "← Fechar", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "⚙ Áudio e legendas", exact: true }),
+  ).toBeFocused();
+  const slider = page.getByRole("slider", { name: "Posição do vídeo" });
+  await expect(slider).toHaveAttribute("aria-valuemax", "600");
+  await slider.focus();
+  const before = await page.evaluate(() => [
+    ...(window as any).playerProbe.seeks,
+  ]);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".timeline-times strong")).toContainText("Ir para");
+  expect(await page.evaluate(() => (window as any).playerProbe.seeks)).toEqual(
+    before,
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Reprodutor" })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).playerProbe.seeks)).toEqual(
+    before,
+  );
+  await page.keyboard.down("ArrowRight");
+  await page.waitForTimeout(1850);
+  await page.keyboard.up("ArrowRight");
+  const target = Number(await slider.getAttribute("aria-valuenow"));
+  expect(target).toBeGreaterThan(130);
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => (window as any).playerProbe.seeks.length))
+    .toBe(before.length + 1);
+  const after = await page.evaluate(() => (window as any).playerProbe.seeks);
+  expect(after[after.length - 1]).toBe(target * 1000);
+  await page.keyboard.press("Escape");
   await page
     .getByRole("button", { name: "Assistir do início", exact: true })
     .click();
-  expect(await page.evaluate(() => (window as any).playerProbe.seeks)).toEqual([
-    45000,
-  ]);
+  expect(
+    (await page.evaluate(() => (window as any).playerProbe.seeks))[0],
+  ).toBe(45000);
 });
 
 test("categorias recolhem, seis capas, foco e posição são restaurados", async ({
