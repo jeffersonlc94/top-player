@@ -1,3 +1,5 @@
+import { Icon } from "../components/Icon";
+import { HomeHero } from "../components/HomeHero";
 import { useShallow } from "zustand/react/shallow";
 import { startManagement } from "../services/managementClient";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -100,7 +102,7 @@ export function App() {
         .slice(0, 12),
     [series],
   );
-  const featured = movies.find((m) => m.image) || movies[0];
+
   useEffect(() => {
     void (async () => {
       try {
@@ -270,7 +272,7 @@ export function App() {
     ) : null;
   return (
     <div
-      className={`shell ${["TV ao Vivo", "Filmes", "Séries", "Favoritos", "Pesquisar"].includes(section) ? "immersive-section" : ""} section-${section === "TV ao Vivo" ? "live" : "library"}`}
+      className={`shell ${["TV ao Vivo", "Filmes", "Séries", "Favoritos", "Pesquisar", "Configurações"].includes(section) ? "immersive-section" : ""} section-${section === "TV ao Vivo" ? "live" : "library"}`}
     >
       <Keyboard />
       <aside className="app-sidebar">
@@ -282,11 +284,15 @@ export function App() {
           {navigation.map(([icon, name]) => (
             <button
               key={name}
+              aria-label={`${icon} ${name}`}
+              title={name}
               aria-current={section === name ? "page" : undefined}
               className={section === name ? "selected" : ""}
               onClick={() => navigate(name)}
             >
-              <span>{icon}</span>
+              <span>
+                <Icon name={icon} />
+              </span>
               {name}
             </button>
           ))}
@@ -337,58 +343,19 @@ export function App() {
                 ["⚙", "Configurações", "Do seu jeito"],
               ].map(([icon, name, count]) => (
                 <button key={name} onClick={() => navigate(name)}>
-                  <span>{icon}</span>
+                  <span>
+                    <Icon name={icon} />
+                  </span>
                   <strong>{name}</strong>
                   <small>{count}</small>
                 </button>
               ))}
             </div>
-            <div className="hero">
-              {featured?.image && (
-                <img
-                  className="hero-art"
-                  src={featured.banner || featured.image}
-                  alt=""
-                />
-              )}
-              <div className="hero-content">
-                <span className="eyebrow">
-                  {featured
-                    ? "DESTAQUE DA SUA BIBLIOTECA"
-                    : "FEITO PARA SUA TELA GRANDE"}
-                </span>
-                <h1>
-                  {featured?.title || (
-                    <>
-                      Seu conteúdo.
-                      <br />
-                      <em>O seu play.</em>
-                    </>
-                  )}
-                </h1>
-                <p>
-                  {featured?.description ||
-                    "Canais, filmes e séries reunidos em uma experiência que é sua."}
-                </p>
-                <div className="actions">
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      featured
-                        ? select(featured)
-                        : navigate("Configurações", "Listas IPTV")
-                    }
-                  >
-                    {featured
-                      ? "▶ Ver detalhes"
-                      : "＋ Conectar minha primeira fonte"}
-                  </button>
-                  <button onClick={() => navigate("Favoritos")}>
-                    ☆ Minha lista
-                  </button>
-                </div>
-              </div>
-            </div>
+            <HomeHero
+              movies={movies}
+              onSelect={select}
+              onConnect={() => navigate("Configurações", "Listas IPTV")}
+            />
             {row("Continuar assistindo", continuing)}
             {row(
               "Seus canais favoritos",

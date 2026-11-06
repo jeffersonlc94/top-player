@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { shortEpg } from "../epg/short";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Media, Programme } from "../models";
@@ -41,6 +42,7 @@ export function LiveTV({
       saved.categoriesOpen !== false,
     ),
     [category, setCategory] = useState<string>(saved.category || "Todas"),
+    [searchOpen, setSearchOpen] = useState(false),
     [query, setQuery] = useState<string>(saved.query || ""),
     [page, setPage] = useState<number>(saved.page || 0),
     [categoryPage, setCategoryPage] = useState<number>(saved.categoryPage || 0),
@@ -118,6 +120,18 @@ export function LiveTV({
   };
   useEffect(() => {
     const back = (e: Event) => {
+      if (searchOpen) {
+        e.preventDefault();
+        setSearchOpen(false);
+        requestAnimationFrame(() =>
+          Array.from(
+            root.current?.querySelectorAll<HTMLElement>(".live-channel") || [],
+          )
+            .find((b) => b.dataset.mediaId === selectedId)
+            ?.focus(),
+        );
+        return;
+      }
       if (!categoriesOpen) {
         e.preventDefault();
         openCategories();
@@ -125,7 +139,7 @@ export function LiveTV({
     };
     document.addEventListener("top-player:back", back);
     return () => document.removeEventListener("top-player:back", back);
-  }, [categoriesOpen]);
+  }, [categoriesOpen, searchOpen, selectedId]);
   useEffect(() => {
     requestAnimationFrame(() => {
       if (categoriesOpen)
@@ -253,18 +267,36 @@ export function LiveTV({
             <div className="live-channels">
               <div className="live-list-heading">
                 <button onClick={openCategories}>☷ Categorias</button>
+                <button
+                  aria-label="Pesquisar canais"
+                  aria-expanded={searchOpen}
+                  onClick={() => {
+                    setSearchOpen((v) => !v);
+                    requestAnimationFrame(() =>
+                      root.current
+                        ?.querySelector<HTMLInputElement>(".live-search input")
+                        ?.focus(),
+                    );
+                  }}
+                >
+                  ⌕
+                </button>
                 <h1>{category === "Todas" ? "Todos os canais" : category}</h1>
                 <b>{channels.length}</b>
               </div>
-              <input
-                aria-label="Pesquisar canais"
-                placeholder="Pesquisar canais…"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setPage(0);
-                }}
-              />
+              {searchOpen && (
+                <div className="live-search">
+                  <input
+                    aria-label="Pesquisar canais"
+                    placeholder="Pesquisar canais…"
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setPage(0);
+                    }}
+                  />
+                </div>
+              )}
               <div className="live-scroll">
                 {channels.slice(page * 30, (page + 1) * 30).map((m, i) => {
                   const p = currentNext(
@@ -278,6 +310,26 @@ export function LiveTV({
                       className={`live-channel ${playingId === m.id ? "is-playing" : ""}`}
                       onFocus={() => setSelectedId(m.id)}
                       onKeyDown={(e) => {
+                        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          const direction = e.key === "ArrowDown" ? 1 : -1;
+                          const position = page * 30 + i + direction;
+                          if (position < 0 || position >= channels.length)
+                            return;
+                          const nextPage = Math.floor(position / 30);
+                          if (nextPage !== page)
+                            flushSync(() => setPage(nextPage));
+                          (() => {
+                            const button =
+                              root.current?.querySelectorAll<HTMLElement>(
+                                ".live-channel",
+                              )[position % 30];
+                            button?.focus();
+                            button?.scrollIntoView({ block: "nearest" });
+                          })();
+                          return;
+                        }
                         if (e.key === "ArrowLeft") {
                           e.stopPropagation();
                           e.preventDefault();

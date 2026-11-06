@@ -1,3 +1,5 @@
+import { TVSelect } from "../components/TVSelect";
+import { classify } from "../models/catalog";
 import { parseXMLTV } from "../epg/xmltv";
 import { useState } from "react";
 import { useStore } from "../app/store";
@@ -98,9 +100,18 @@ export function SourceSettings() {
             onSubmit={(e) => {
               e.preventDefault();
               void run(async () => {
-                await db.sources.put(form);
+                const automatic = {
+                  ...form,
+                  kind: classify(
+                    form.name,
+                    form.category || "",
+                    form.url,
+                    "live",
+                  ),
+                };
+                await db.sources.put(automatic);
                 setForm(null);
-                await refresh(form);
+                await refresh(automatic);
               }, false);
             }}
           >
@@ -114,14 +125,14 @@ export function SourceSettings() {
             </label>
             <label>
               Tipo
-              <select
+              <TVSelect
                 value={form.type}
                 onChange={(e) => field("type", e.target.value)}
               >
                 <option value="m3u">Playlist M3U</option>
                 <option value="xtream">Servidor IPTV / Xtream</option>
                 <option value="direct">Link direto / HLS</option>
-              </select>
+              </TVSelect>
             </label>
             <label>
               URL
@@ -187,17 +198,7 @@ export function SourceSettings() {
                 </label>
               </>
             )}
-            <label>
-              Classificação padrão
-              <select
-                value={form.kind}
-                onChange={(e) => field("kind", e.target.value)}
-              >
-                <option value="live">TV ao vivo</option>
-                <option value="movie">Filmes</option>
-                <option value="series">Séries</option>
-              </select>
-            </label>
+
             <label>
               Atualização (horas; 0 = manual)
               <input

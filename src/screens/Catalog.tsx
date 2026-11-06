@@ -1,3 +1,4 @@
+import { TVSelect } from "../components/TVSelect";
 import { useStore } from "../app/store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Kind, Media } from "../models";
@@ -297,7 +298,7 @@ export function Catalog({
               ⌕ Pesquisar
             </button>
             {searchable && (
-              <select
+              <TVSelect
                 aria-label="Tipo de conteúdo"
                 value={kind}
                 onChange={(e) => {
@@ -310,9 +311,9 @@ export function Catalog({
                 <option value="live">TV ao vivo</option>
                 <option value="movie">Filmes</option>
                 <option value="series">Séries</option>
-              </select>
+              </TVSelect>
             )}
-            <select
+            <TVSelect
               aria-label="Ordenação"
               value={sort}
               onChange={(e) => {
@@ -322,7 +323,7 @@ export function Catalog({
             >
               <option value="recent">Mais recentes</option>
               <option value="alpha">A–Z</option>
-            </select>
+            </TVSelect>
           </div>
         </div>
         {searchOpen && (

@@ -25,12 +25,13 @@ export function classify(
   if (/\/series\//.test(path) || episodeNumbers(title)) return "series";
   if (/^(?:filmes?|movies?|vod)\s*[:|/\-]/i.test(category)) return "movie";
   if (/\.(ts|m3u8|mpd)$/i.test(path) && fallback === "live") return "live";
+  if (/\.(mp4|mkv|avi|mov|m4v|webm)$/i.test(path)) return "movie";
   if (/s[eé]ries?|novelas?|doramas?|animes?/i.test(category)) return "series";
   if (/filme|movie|vod/i.test(category)) return "movie";
   return fallback;
 }
 export function normalizeMedia(item: Media, source?: Source) {
-  if (item.customized || source?.type !== "m3u" || !item.url) return item;
+  if (source?.type !== "m3u" || !item.url) return item;
   const parsed = episodeNumbers(item.title);
   const kind = classify(item.title, item.category, item.url, source.kind);
   if (kind === item.kind && !parsed) return item;

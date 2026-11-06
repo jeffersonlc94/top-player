@@ -1,4 +1,11 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
+async function choose(locator: Locator, value: string) {
+  await locator.click();
+  await locator
+    .page()
+    .locator(`[role="option"][data-value="${value}"]`)
+    .click();
+}
 test("controle, fonte direta, favorito e persistência", async ({ page }) => {
   await page.goto("/");
   await expect(
@@ -15,15 +22,14 @@ test("controle, fonte direta, favorito e persistência", async ({ page }) => {
     .getByRole("button", { name: "+ Adicionar fonte", exact: true })
     .click();
   await page.getByLabel("Nome", { exact: true }).fill("Vídeo sintético");
-  await page
-    .getByRole("combobox", { name: "Tipo", exact: true })
-    .selectOption("direct");
+  await choose(
+    page.getByRole("combobox", { name: "Tipo", exact: true }),
+    "direct",
+  );
   await page
     .getByLabel("URL", { exact: true })
     .fill("https://media.example/video.mp4");
-  await page
-    .getByRole("combobox", { name: "Classificação padrão", exact: true })
-    .selectOption("movie");
+
   await page.getByRole("button", { name: "Salvar e importar" }).click();
   await expect(page.getByText("1 itens importados")).toBeVisible();
   await page.getByRole("button", { name: "▣ Filmes" }).click();
@@ -135,17 +141,19 @@ test("cores e estilo de legenda persistem sem seletor nativo na TV", async ({
     .click();
   await expect(page.locator("input[type=color]")).toHaveCount(0);
   await page.getByRole("button", { name: "Legendas", exact: true }).click();
-  await page.getByLabel("Fonte", { exact: true }).selectOption("Georgia");
-  await page.getByLabel("Posição", { exact: true }).selectOption("top");
+  await choose(page.getByLabel("Fonte", { exact: true }), "Georgia");
+  await choose(page.getByLabel("Posição", { exact: true }), "top");
   await page.reload();
   await page
     .getByRole("button", { name: "⚙ Configurações", exact: true })
     .click();
   await page.getByRole("button", { name: "Legendas", exact: true }).click();
-  await expect(page.getByLabel("Fonte", { exact: true })).toHaveValue(
+  await expect(page.getByLabel("Fonte", { exact: true })).toContainText(
     "Georgia",
   );
-  await expect(page.getByLabel("Posição", { exact: true })).toHaveValue("top");
+  await expect(page.getByLabel("Posição", { exact: true })).toContainText(
+    "Superior",
+  );
   await page.screenshot({
     path: "docs/screenshots/legendas.png",
     fullPage: true,
@@ -425,5 +433,187 @@ test("detalhes M3U consultam metadados da fonte por correspondência única", as
   await page.locator(".card").first().click();
   await expect(
     page.getByText("Sinopse fornecida pela fonte de teste.", { exact: true }),
+  ).toBeVisible();
+});
+
+test("seletores TV fecham por Voltar sem alterar valor e restauram foco", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "⚙ Configurações", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Geral", exact: true }),
+  ).toBeFocused();
+  await expect(page.locator("select")).toHaveCount(0);
+  const combo = page.getByRole("combobox", { name: "Intervalo dos destaques" });
+  await combo.click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(combo).toBeFocused();
+  await expect(combo).toContainText("30 segundos");
+  await combo.click();
+  await page.locator('[role=option][data-value="60"]').click();
+  await expect(combo).toContainText("60 segundos");
+  await page.getByRole("button", { name: "Player", exact: true }).click();
+  await page.getByRole("button", { name: "Geral", exact: true }).click();
+  await expect(combo).toContainText("60 segundos");
+});
+
+test("primeiro canal mantém foco ao subir e pesquisa só abre pela lupa", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "nav",
+      name: "Teste",
+      type: "direct",
+      url: "https://media.example/live/1.ts",
+      kind: "live",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+    });
+    await db.media.bulkPut(
+      Array.from({ length: 65 }, (_, i) => ({
+        id: "nav-" + i,
+        sourceId: "nav",
+        externalId: String(i),
+        title: "Canal " + i,
+        kind: "live",
+        category: "Esportes",
+        url: "https://media.example/live/" + i + ".ts",
+        added: 1,
+      })),
+    );
+    await useStore.getState().load();
+  });
+  await page.getByRole("button", { name: "◉ TV ao Vivo", exact: true }).click();
+  await page.getByRole("button", { name: "Esportes 65", exact: true }).click();
+  const first = page.locator(".live-channel").first();
+  await expect(first).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(first).toBeFocused();
+  await expect(
+    page.getByRole("textbox", { name: "Pesquisar canais" }),
+  ).toHaveCount(0);
+  for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowDown");
+  await expect(page.locator(".live-channel").first()).toBeFocused();
+  await expect(page.locator(".live-channel .channel-number").first()).toHaveText("31");
+  await page
+    .getByRole("button", { name: "Pesquisar canais", exact: true })
+    .click();
+  await expect(
+    page.getByRole("textbox", { name: "Pesquisar canais" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("textbox", { name: "Pesquisar canais" }),
+  ).toHaveCount(0);
+});
+
+test("Home alterna destaques reais e detalhes não oferecem classificação manual", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "hero",
+      name: "Teste",
+      type: "direct",
+      url: "https://media.example/movie.mp4",
+      kind: "movie",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+    });
+    await db.media.bulkPut(
+      [1, 2, 3].map((i) => ({
+        id: "hero-" + i,
+        sourceId: "hero",
+        externalId: String(i),
+        title: "Destaque " + i,
+        kind: "movie",
+        category: "Aventura",
+        description: "Sinopse real da fixture " + i,
+        url: "https://media.example/" + i + ".mp4",
+        added: 1,
+      })),
+    );
+    await useStore.getState().load();
+  });
+  const old = await page.locator(".hero h1").textContent();
+  await page.getByRole("button", { name: "Próximo destaque" }).click();
+  await expect(page.locator(".hero h1")).not.toHaveText(old!);
+  await page
+    .getByRole("button", { name: "▶ Ver detalhes", exact: true })
+    .click();
+  await expect(page.getByText("Classificação", { exact: true })).toHaveCount(0);
+});
+
+test("QR usa código temporário e exige botão de autorização na TV", async ({
+  page,
+}) => {
+  let approved = false;
+  await page.route(
+    "https://manager.example/api/devices/*/pairing",
+    async (route) => {
+      const request = route.request();
+      if (request.method() === "PUT")
+        approved = JSON.parse(request.postData() || "{}").approve === true;
+      const pair = {
+        token: "b".repeat(64),
+        code: "123456",
+        expires: Date.now() + 120000,
+        status: request.method() === "POST" ? "waiting" : "claimed",
+      };
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(
+          request.method() === "GET"
+            ? { requests: [pair] }
+            : request.method() === "PUT"
+              ? { ok: true }
+              : pair,
+        ),
+      });
+    },
+  );
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await useStore
+      .getState()
+      .configure({
+        ...useStore.getState().settings,
+        managerUrl: "https://manager.example",
+      });
+  });
+  await page
+    .getByRole("button", { name: "⚙ Configurações", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Dispositivo", exact: true }).click();
+  await expect(
+    page.getByAltText("QR Code temporário de pareamento"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Autorizar celular" }),
+  ).toBeVisible();
+  expect(approved).toBe(false);
+  await page.getByRole("button", { name: "Autorizar celular" }).click();
+  expect(approved).toBe(true);
+  await expect(
+    page.getByText(
+      "Celular autorizado. A página de gerenciamento abrirá no celular.",
+    ),
   ).toBeVisible();
 });

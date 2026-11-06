@@ -87,6 +87,7 @@ export const subtitleDefaults: SubtitleStyle = {
   position: "bottom",
 };
 export interface Settings {
+  homeHighlightsSeconds: number;
   audioLanguage: string;
   subtitleLanguage: string;
   epgShift: number;
@@ -112,6 +113,7 @@ export interface Settings {
   restoreSection: boolean;
 }
 export const defaults: Settings = {
+  homeHighlightsSeconds: 30,
   audioLanguage: "",
   subtitleLanguage: "",
   epgShift: 0,

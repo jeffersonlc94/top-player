@@ -1,3 +1,4 @@
+import { classify } from "../models/catalog";
 import type { Source, Settings, SubtitleStyle } from "../models";
 export function sourceConfiguration(value: unknown): Source {
   const v = value as Record<string, unknown>;
@@ -14,8 +15,7 @@ export function sourceConfiguration(value: unknown): Source {
   if (
     !/^[a-zA-Z0-9:_-]{1,120}$/.test(id) ||
     !name.trim() ||
-    !["m3u", "xtream", "direct"].includes(String(v.type)) ||
-    !["live", "movie", "series"].includes(String(v.kind))
+    !["m3u", "xtream", "direct"].includes(String(v.type))
   )
     throw Error("Identificação de fonte inválida");
   const allowHttp = v.allowHttp === true;
@@ -38,7 +38,7 @@ export function sourceConfiguration(value: unknown): Source {
     username: str("username", 1024) || undefined,
     password: str("password", 1024) || undefined,
     epg: str("epg") || undefined,
-    kind: v.kind as Source["kind"],
+    kind: classify(name, str("category"), url, "live"),
     enabled: v.enabled !== false,
     allowHttp,
     interval: Math.max(0, Math.min(168, Number(v.interval) || 0)),
@@ -103,6 +103,11 @@ export function settingsConfiguration(input: unknown): Partial<Settings> {
         throw Error("Buffer deve ser automático ou de 5 a 30 segundos");
       out[k] = n;
     }
+  if (v.homeHighlightsSeconds !== undefined) {
+    if (![0, 10, 20, 30, 60, 120].includes(Number(v.homeHighlightsSeconds)))
+      throw Error();
+    out.homeHighlightsSeconds = Number(v.homeHighlightsSeconds);
+  }
   if (v.epgShift !== undefined) {
     const n = Number(v.epgShift);
     if (!Number.isInteger(n) || n < -720 || n > 720)

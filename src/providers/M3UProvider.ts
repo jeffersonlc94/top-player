@@ -6,9 +6,9 @@ import type { Media, Source } from "../models";
 import { validUrl } from "../security/urls";
 export function attributes(line: string) {
   return Object.fromEntries(
-    [...line.matchAll(/([\w-]+)\s*=\s*"([^"]*)"/g)].map((m) => [
+    [...line.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [
       m[1].toLowerCase(),
-      m[2],
+      m[2] ?? m[3],
     ]),
   );
 }
@@ -36,10 +36,13 @@ export async function parseM3U(
     if (line.startsWith("#EXTM3U")) discoveredEpg(source, line);
     if (line.startsWith("#EXTINF:")) {
       meta = attributes(line);
-      let quoted = false,
+      let quoted = "",
         comma = -1;
       for (let j = 0; j < line.length; j++) {
-        if (line[j] === '"') quoted = !quoted;
+        if (line[j] === '"' || line[j] === "'") {
+          if (!quoted) quoted = line[j];
+          else if (quoted === line[j]) quoted = "";
+        }
         if (line[j] === "," && !quoted) {
           comma = j;
           break;
@@ -57,14 +60,10 @@ export async function parseM3U(
           .trim();
         const kind = classify(title, category, url, source.kind);
         const externalId = meta["tvg-id"] || url;
-        let id = source.id + ":" + externalId;
-        const prior = out.get(id);
-        if (
-          prior &&
-          prior.url !== url &&
-          prior.title !== (title || meta["tvg-name"] || "Sem título")
-        )
-          id += ":" + stableKey(url);
+        const id =
+          kind === "live"
+            ? `${source.id}:live:${url}:${encodeURIComponent(category)}`
+            : source.id + ":" + url;
         const existing = out.get(id);
         const format = identifyFormat(url);
         const item: Media = {

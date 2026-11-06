@@ -30,9 +30,24 @@ const aliases: Record<string, string> = {
 };
 export function languageCode(raw: unknown) {
   if (typeof raw !== "string") return "";
-  const s = raw.trim().replace(/_/g, "-");
+  const names: Record<string, string> = {
+    english: "en",
+    portuguese: "pt",
+    portugues: "pt",
+    espanhol: "es",
+    spanish: "es",
+    "português (brasil)": "pt-BR",
+    "portuguese (brazil)": "pt-BR",
+    "brazilian portuguese": "pt-BR",
+    "português (portugal)": "pt-PT",
+    french: "fr",
+    german: "de",
+    japanese: "ja",
+  };
+  const s = (names[raw.trim().toLowerCase()] || raw).trim().replace(/_/g, "-");
   if (!s || ["und", "unknown", "zxx"].includes(s.toLowerCase())) return "";
   const code = aliases[s.toLowerCase()] || s;
+  if (/^q[a-t][a-z]$/i.test(code)) return "";
   return /^[a-z]{2,3}(?:-[a-z]{2}|-[a-z]{4})?$/i.test(code) ? code : "";
 }
 export function languageName(raw: unknown) {
@@ -58,17 +73,26 @@ export function languageName(raw: unknown) {
   );
   if (known) return names[known];
   try {
-    return (
-      new (Intl as any).DisplayNames(["pt-BR"], { type: "language" }).of(
-        code,
-      ) || code
-    );
+    return (() => {
+      const result = new (Intl as any).DisplayNames(["pt-BR"], {
+        type: "language",
+      }).of(code);
+      return result && result.toLowerCase() !== code.toLowerCase()
+        ? result
+        : "";
+    })();
   } catch {
-    return code;
+    return "";
   }
 }
 export function normalizeTracks(rows: any[]): Track[] {
   return rows
+    .map((t) => ({
+      ...t,
+      type:
+        { SOUND: "AUDIO", SUBTITLE: "TEXT" }[String(t.type).toUpperCase()] ||
+        String(t.type).toUpperCase(),
+    }))
     .filter((t) => t.type === "AUDIO" || t.type === "TEXT")
     .map((t) => {
       let extra: any = {};
@@ -86,14 +110,22 @@ export function normalizeTracks(rows: any[]): Track[] {
             if (match) extra[match[1]] = match[2];
           }
       }
+      const fields = Object.fromEntries(
+        Object.entries(extra || {}).map(([key, value]) => [
+          key.toLowerCase(),
+          value,
+        ]),
+      );
       const language = languageCode(
         t.language ||
-          extra.language ||
-          extra.Language ||
-          extra.track_lang ||
-          extra.Track_Lang ||
-          extra.lang ||
-          extra.iso639_2,
+          fields.language ||
+          fields.track_lang ||
+          fields.lang ||
+          fields.language_code ||
+          fields.iso639_2 ||
+          fields.iso639 ||
+          (fields.tags as any)?.language ||
+          t.label,
       );
       return {
         type: t.type,
@@ -102,10 +134,7 @@ export function normalizeTracks(rows: any[]): Track[] {
         language,
         label:
           languageName(language) ||
-          String(t.label || "").slice(0, 80) ||
-          (t.type === "AUDIO" ? "Áudio" : "Legenda") +
-            " " +
-            (Number(t.index) + 1),
+          `Idioma não identificado · ${t.type === "AUDIO" ? "áudio" : "legenda"} ${Number(t.index) + 1}`,
         codec: typeof extra.fourCC === "string" ? extra.fourCC : undefined,
       };
     })

@@ -1,6 +1,7 @@
+import { TVSelect } from "../components/TVSelect";
 import thirdPartyLicense from "../../licenses/Rusty24h-Tizen-IPTV-Player-MIT.txt?raw";
 import { performanceSummary } from "../performance/tasks";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useMemo, useState } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
 import { SourceSettings } from "./SourceSettings";
@@ -9,6 +10,11 @@ import { Subtitle } from "../components/Subtitle";
 import { deviceIdentity } from "../services/device";
 import { formatsFor, formatLabels } from "../player/formats";
 import type { StreamFormat } from "../models";
+const DevicePairing = lazy(() =>
+  import("../components/DevicePairing").then((module) => ({
+    default: module.DevicePairing,
+  })),
+);
 const tabs = [
   "Geral",
   "Player",
@@ -40,25 +46,55 @@ export function SettingsScreen({
     [estimate, setEstimate] = useState(""),
     [epgSource, setEpgSource] = useState("");
   const identity = useMemo(deviceIdentity, []);
-  const allowedFormats = useMemo(
-    () => new Set(items.flatMap(formatsFor)),
-    [items],
+  const [allowedFormats, setAllowedFormats] = useState(
+    new Set<StreamFormat>(["auto"]),
   );
+  const screen = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    requestAnimationFrame(() =>
+      screen.current
+        ?.querySelector<HTMLElement>(".settings-tabs button")
+        ?.focus(),
+    );
+  }, []);
+  useEffect(() => {
+    if (tab !== "Player") return;
+    let stopped = false;
+    const run = async () => {
+      const formats = new Set<StreamFormat>(["auto"]);
+      for (let start = 0; start < items.length; start += 1000) {
+        if (stopped) return;
+        for (const item of items.slice(start, start + 1000))
+          for (const format of formatsFor(item)) formats.add(format);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      if (!stopped) setAllowedFormats(formats);
+    };
+    void run();
+    return () => {
+      stopped = true;
+    };
+  }, [items, tab]);
   const save = (patch: Partial<typeof settings>) =>
-    configure({ ...settings, ...patch });
+    configure({ ...useStore.getState().settings, ...patch });
   const subtitle = (patch: Partial<typeof settings.subtitles>) =>
-    save({ subtitles: { ...settings.subtitles, ...patch } });
+    save({
+      subtitles: { ...useStore.getState().settings.subtitles, ...patch },
+    });
   const run = async (task: () => Promise<void>) => {
     try {
       await task();
-      await load();
+      useStore.setState({
+        sources: await db.sources.toArray(),
+        epg: await db.epg.toArray(),
+      });
     } catch {
       setNotice("Não foi possível concluir. Verifique os dados e a conexão.");
     }
   };
   const selectedSource = sources.find((s) => s.id === epgSource) || sources[0];
   return (
-    <div className="settings-screen">
+    <div ref={screen} className="settings-screen">
       <header>
         <span className="eyebrow">DO SEU JEITO</span>
         <h1>Configurações</h1>
@@ -82,6 +118,22 @@ export function SettingsScreen({
           {tab === "Geral" && (
             <section>
               <h2>Aparência e preferências</h2>
+              <label>
+                Alternar destaques da Home
+                <TVSelect
+                  aria-label="Intervalo dos destaques"
+                  value={settings.homeHighlightsSeconds}
+                  onChange={(e) =>
+                    save({ homeHighlightsSeconds: +e.target.value })
+                  }
+                >
+                  {[0, 10, 20, 30, 60, 120].map((n) => (
+                    <option key={n} value={n}>
+                      {n ? `${n} segundos` : "Desativado"}
+                    </option>
+                  ))}
+                </TVSelect>
+              </label>
               <p>Português brasileiro · Interface para tela grande</p>
               <div className="actions">
                 <button
@@ -120,7 +172,7 @@ export function SettingsScreen({
                   {key === "audioLanguage"
                     ? "Idioma preferido do áudio"
                     : "Idioma preferido das legendas"}
-                  <select
+                  <TVSelect
                     aria-label={
                       key === "audioLanguage"
                         ? "Idioma preferido do áudio"
@@ -143,13 +195,13 @@ export function SettingsScreen({
                         {name}
                       </option>
                     ))}
-                  </select>
+                  </TVSelect>
                 </label>
               ))}
 
               <label>
                 Player
-                <select
+                <TVSelect
                   value={settings.player}
                   onChange={(e) =>
                     save({ player: e.target.value as "auto" | "html5" })
@@ -161,11 +213,11 @@ export function SettingsScreen({
                   <option value="html5">
                     HTML5 · formatos nativos do navegador
                   </option>
-                </select>
+                </TVSelect>
               </label>
               <label>
                 Formato preferido
-                <select
+                <TVSelect
                   value={settings.streamFormat}
                   onChange={(e) =>
                     save({ streamFormat: e.target.value as StreamFormat })
@@ -186,7 +238,7 @@ export function SettingsScreen({
                       </option>
                     ),
                   )}
-                </select>
+                </TVSelect>
               </label>
               <p>
                 A preferência só usa URLs efetivamente fornecidas pela fonte. O
@@ -291,7 +343,7 @@ export function SettingsScreen({
               </label>
               <label>
                 Fonte
-                <select
+                <TVSelect
                   aria-label="Fonte"
                   value={settings.subtitles.font}
                   onChange={(e) =>
@@ -303,7 +355,7 @@ export function SettingsScreen({
                   {["Arial", "Verdana", "Georgia", "monospace"].map((font) => (
                     <option key={font}>{font}</option>
                   ))}
-                </select>
+                </TVSelect>
               </label>
               <ColorPicker
                 label="Fundo da legenda"
@@ -312,7 +364,7 @@ export function SettingsScreen({
               />
               <label>
                 Opacidade do fundo
-                <select
+                <TVSelect
                   value={settings.subtitles.opacity}
                   onChange={(e) => subtitle({ opacity: +e.target.value })}
                 >
@@ -321,11 +373,11 @@ export function SettingsScreen({
                       {Math.round(n * 100)}%
                     </option>
                   ))}
-                </select>
+                </TVSelect>
               </label>
               <label>
                 Posição
-                <select
+                <TVSelect
                   aria-label="Posição"
                   value={settings.subtitles.position}
                   onChange={(e) =>
@@ -337,7 +389,7 @@ export function SettingsScreen({
                   <option value="bottom">Inferior</option>
                   <option value="middle">Centro</option>
                   <option value="top">Superior</option>
-                </select>
+                </TVSelect>
               </label>
               {(["bold", "outline", "shadow"] as const).map((key) => (
                 <label key={key}>
@@ -371,7 +423,7 @@ export function SettingsScreen({
               <h2>Guia de programação</h2>
               <label>
                 Ajuste de horário do EPG
-                <select
+                <TVSelect
                   aria-label="Ajuste de horário do EPG"
                   value={settings.epgShift}
                   onChange={(e) => save({ epgShift: +e.target.value })}
@@ -385,11 +437,11 @@ export function SettingsScreen({
                       </option>
                     ),
                   )}
-                </select>
+                </TVSelect>
               </label>
               <label>
                 Fonte
-                <select
+                <TVSelect
                   value={selectedSource?.id || ""}
                   onChange={(e) => setEpgSource(e.target.value)}
                 >
@@ -398,7 +450,7 @@ export function SettingsScreen({
                       {s.name}
                     </option>
                   ))}
-                </select>
+                </TVSelect>
               </label>
               {selectedSource ? (
                 <form
@@ -557,6 +609,9 @@ export function SettingsScreen({
           {tab === "Dispositivo" && (
             <section>
               <h2>Seu dispositivo</h2>
+              <Suspense fallback={<p>Preparando pareamento…</p>}>
+                <DevicePairing base={settings.managerUrl} />
+              </Suspense>
               <dl className="device-info">
                 <dt>IP da TV</dt>
                 <dd>{identity.ip || "Indisponível neste ambiente"}</dd>
@@ -697,6 +752,7 @@ export function SettingsScreen({
                       setNotice(
                         "Catálogo limpo. Favoritos e histórico preservados.",
                       );
+                      await load();
                     })
                   }
                 >
@@ -708,7 +764,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.3.0</h2>
+              <h2>TOP PLAYER 1.4.0</h2>
               <button
                 onClick={() => setNotice(JSON.stringify(performanceSummary()))}
               >

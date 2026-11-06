@@ -33,7 +33,7 @@ test("idiomas Samsung JSON e HTML5 sem inventar região", () => {
     "Português",
     "Português (Portugal)",
     "Português (Brasil)",
-    "Legenda 5",
+    "Idioma não identificado · legenda 5",
   ]);
   expect(preferredTrack(tracks, "AUDIO", "pt-BR")?.index).toBe(1);
   expect(preferredTrack(tracks, "TEXT", "pt-BR")?.index).toBe(3);

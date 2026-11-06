@@ -25,9 +25,12 @@
             type="password"
             required
             autocomplete="off" /></label
+        ><label>IP da TV (opcional)<input name="ip" autocomplete="off" /></label
+        ><label>MAC (opcional)<input name="mac" autocomplete="off" /></label
         ><button>Conectar</button>
       </form>
       <p id="notice" role="status"></p>
+      <p id="connection-status" role="status"></p>
       <section id="workspace" hidden>
         <nav>
           <button data-tab="sources">Listas IPTV</button
@@ -62,12 +65,6 @@
                 type="password"
                 autocomplete="off" /></label
             ><label>EPG / XMLTV<input name="epg" type="url" /></label
-            ><label
-              >Classificação padrão<select name="kind">
-                <option value="live">TV ao vivo</option>
-                <option value="movie">Filmes</option>
-                <option value="series">Séries</option>
-              </select></label
             ><label
               >Atualização automática (horas, 0 desliga)<input
                 name="interval"
@@ -172,6 +169,7 @@
         <section id="status" hidden>
           <h1>Seu dispositivo</h1>
           <dl id="device-status"></dl>
+          <button id="copy-device">Copiar informações do dispositivo</button>
           <p>
             O painel usa sua Device Key. Feche a sessão em computadores
             compartilhados. HTTP na rede local não criptografa o tráfego; o

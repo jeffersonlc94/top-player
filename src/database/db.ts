@@ -129,9 +129,7 @@ export async function loadCatalog(
               rating: personal.rating ?? base.rating,
               variants: { ...base.variants, ...personal.variants },
               tvgId: personal.tvgId || base.tvgId,
-              ...(personal.customized
-                ? { kind: personal.kind, customized: true }
-                : {}),
+              ...(personal.customized ? { customized: true } : {}),
             }
           : base,
       );
@@ -181,6 +179,29 @@ export async function replaceCatalog(
   for (const chunk of previous)
     for (const m of await decode(chunk))
       if (!added.has(m.id)) added.set(m.id, m.added);
+  const personalByUrl = new Map(
+    personal.filter((m) => m.url).map((m) => [m.url + "\n" + m.category, m]),
+  );
+  const migrated = items.flatMap((m) => {
+    const old = personalByUrl.get(m.url + "\n" + m.category);
+    return old && old.id !== m.id
+      ? [
+          {
+            ...old,
+            ...m,
+            favorite: old.favorite,
+            position: old.position,
+            lastWatched: old.lastWatched,
+            watched: old.watched,
+            added: old.added,
+          },
+        ]
+      : [];
+  });
+  const migratedUrls = new Set(migrated.map((m) => m.url + "\n" + m.category));
+  const preserved = personal
+    .filter((m) => !migratedUrls.has(m.url + "\n" + m.category))
+    .concat(migrated);
   const prepared: CatalogChunk[] = [];
   const retained = new Set<string>();
   for (let offset = 0; offset < items.length; offset += 5000) {
@@ -208,7 +229,7 @@ export async function replaceCatalog(
         .between(prefix, prefix + "\uffff", true, true)
         .delete();
     else await db.media.bulkDelete(legacyIds);
-    if (personal.length) await db.media.bulkPut(personal);
+    if (preserved.length) await db.media.bulkPut(preserved);
     await db.catalog.bulkPut(prepared);
     await db.catalog.bulkDelete(
       previous.filter((c) => !retained.has(c.id)).map((c) => c.id),

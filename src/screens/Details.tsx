@@ -1,3 +1,4 @@
+import { TVSelect } from "../components/TVSelect";
 import { epgIndex, channelProgrammes, currentNext } from "../epg/association";
 import { useEffect, useMemo, useState } from "react";
 import type { Media } from "../models";
@@ -211,7 +212,7 @@ export function Details({
             <p>A seguir: {guide.next?.title || "Programação indisponível"}</p>
             <label>
               Associar EPG
-              <select
+              <TVSelect
                 value={latest.tvgId || ""}
                 onChange={(e) => patch(latest, { tvgId: e.target.value })}
               >
@@ -225,7 +226,7 @@ export function Details({
                 ].map((c) => (
                   <option key={c}>{c}</option>
                 ))}
-              </select>
+              </TVSelect>
             </label>
           </section>
         )}
@@ -269,7 +270,7 @@ export function Details({
               <>
                 <label>
                   Temporada
-                  <select
+                  <TVSelect
                     value={season}
                     onChange={(e) => setSeason(+e.target.value)}
                   >
@@ -278,7 +279,7 @@ export function Details({
                         Temporada {n}
                       </option>
                     ))}
-                  </select>
+                  </TVSelect>
                 </label>
                 {related
                   .filter((m) => m.season === season)
@@ -353,19 +354,6 @@ export function Details({
               {latest.watched ? "Marcar não assistido" : "Marcar assistido"}
             </button>
           </div>
-          <label>
-            Classificação
-            <select
-              value={latest.kind}
-              onChange={(e) =>
-                patch(latest, { kind: e.target.value as Media["kind"] })
-              }
-            >
-              <option value="live">TV ao vivo</option>
-              <option value="movie">Filme</option>
-              <option value="series">Série</option>
-            </select>
-          </label>
         </section>
         {latest.kind !== "live" && (
           <section>

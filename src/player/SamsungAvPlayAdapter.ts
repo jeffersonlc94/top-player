@@ -127,13 +127,36 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     try {
       const rows = this.api.getTotalTrackInfo();
       if (!this.api.getCurrentStreamInfo) return rows;
-      const current = this.api.getCurrentStreamInfo() || [];
-      return rows.map((t: any) => ({
-        ...t,
-        active: current.some(
+      let current: any[] = [];
+      try {
+        current = this.api.getCurrentStreamInfo() || [];
+      } catch {}
+      return rows.map((t: any) => {
+        const selected = current.find(
           (c: any) => c.type === t.type && c.index === t.index,
-        ),
-      }));
+        );
+        const parse = (v: any) => {
+          try {
+            return typeof v === "string" ? JSON.parse(v) : v || {};
+          } catch {
+            return {};
+          }
+        };
+        const extra = {
+          ...parse(selected?.extra_info),
+          ...Object.fromEntries(
+            Object.entries(parse(t.extra_info)).filter(
+              ([, v]) => v !== "" && v !== null && v !== undefined,
+            ),
+          ),
+        };
+        return {
+          ...t,
+          language: t.language || selected?.language,
+          extra_info: Object.keys(extra).length ? extra : t.extra_info,
+          active: !!selected,
+        };
+      });
     } catch {
       return [];
     }

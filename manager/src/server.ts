@@ -1,3 +1,4 @@
+import { PairingBroker } from "./pairing";
 import {
   createServer as httpServer,
   type IncomingMessage,
@@ -42,6 +43,7 @@ export async function createManager(
   const devices: Record<string, Device> = saved
     ? JSON.parse(saved.toString())
     : {};
+  const pairing = new PairingBroker();
   const pairingUntil = Date.now() + 600000;
   let saveQueue = Promise.resolve();
   const save = () => {
@@ -100,7 +102,10 @@ export async function createManager(
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Access-Control-Allow-Origin", "null");
-    res.setHeader("Access-Control-Allow-Headers", "Authorization,Content-Type");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Authorization,Content-Type,X-Pairing-Claim",
+    );
     res.setHeader(
       "Access-Control-Allow-Methods",
       "GET,POST,PUT,DELETE,OPTIONS",
@@ -198,6 +203,25 @@ export async function createManager(
         res.end(content);
         return;
       }
+      const pairRoute = pathname.match(/^\/api\/pair\/([a-f0-9]{64})$/);
+      if (pairRoute) {
+        try {
+          const data =
+            req.method === "POST"
+              ? pairing.claim(pairRoute[1])
+              : pairing.status(
+                  pairRoute[1],
+                  String(req.headers["x-pairing-claim"] || ""),
+                );
+          const d = devices[data.device];
+          json(res, 200, { ...data, info: d?.info });
+        } catch {
+          json(res, 401, {
+            error: "Pareamento expirado, não autorizado ou já utilizado",
+          });
+        }
+        return;
+      }
       const match = pathname.match(
         /^\/api\/devices\/([a-zA-Z0-9-]{16,64})(?:\/(\w+))?$/,
       );
@@ -207,9 +231,35 @@ export async function createManager(
       }
       const [, id, action] = match;
       const device = devices[id];
-      if (!device || !validDeviceKey(req.headers.authorization, device.hash)) {
+      if (
+        !device ||
+        !(
+          validDeviceKey(req.headers.authorization, device.hash) ||
+          pairing.authorized(id, req.headers.authorization)
+        )
+      ) {
         json(res, 401, { error: "Dispositivo ou Device Key inválidos" });
         return;
+      }
+      if (action === "pairing") {
+        if (!validDeviceKey(req.headers.authorization, device.hash)) {
+          json(res, 403, { error: "Confirme o pareamento na TV" });
+          return;
+        }
+        if (req.method === "POST") {
+          json(res, 200, pairing.create(id));
+          return;
+        }
+        if (req.method === "GET") {
+          json(res, 200, { requests: pairing.list(id) });
+          return;
+        }
+        if (req.method === "PUT") {
+          const data = await body(req, 4096);
+          pairing.decide(id, String(data.token), data.approve === true);
+          json(res, 200, { ok: true });
+          return;
+        }
       }
       if (!action && req.method === "GET") {
         json(res, 200, info(device));

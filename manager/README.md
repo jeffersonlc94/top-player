@@ -9,3 +9,9 @@ Variáveis opcionais: `MANAGER_HOST`, `MANAGER_PORT`, `MANAGER_STATE_DIR`, `MANA
 Mudanças são aplicadas a cada cinco segundos quando a TV está livre. Preferências não reimportam o catálogo. Remover uma fonte no painel remove também seu catálogo e dados locais associados. Conflitos de versão pedem recarregar antes de salvar. Dados do catálogo e progresso ficam na TV; o painel recebe contagens, versão, IP e MAC disponível.
 
 WireGuard: o importador rejeita diretivas de execução de scripts. Chaves privadas e pré-compartilhadas não são devolvidas pelo painel. Importar não ativa VPN. Ativação exige gateway HTTPS autorizado com `WIREGUARD_CONTROL=true`, `WG_INTERFACE` e `WG_PROFILE_DIR` absoluto, WireGuard/wg-quick instalado e permissões de rede no servidor. O gateway é um serviço separado, não um túnel na TV. Veja `gateway/README.md`. O estado conectado exige handshake recente; não basta receber um pedido de ativação.
+
+## Pareamento por QR Code
+
+Com o painel conectado, abra Configurações → Dispositivo na TV. O QR contém apenas o endereço LAN configurado e um token temporário de 120 segundos. Abra pelo celular, confira o código de seis dígitos e escolha Autorizar celular na TV. A sessão concedida dura duas horas e não permite autorizar outros celulares. A Device Key não faz parte do QR e não precisa ser digitada nesse fluxo. Reiniciar o serviço invalida tokens e sessões.
+
+O endereço deve usar o IP/nome acessível do computador, não localhost. O computador precisa estar ligado. O painel mostra status, IP e MAC quando informados pelo dispositivo, oferece copiar essas informações e mantém entrada manual com identificador e Device Key; IP/MAC opcionais não substituem a autenticação. Se o Tizen não fornecer MAC, o campo permanece indisponível.

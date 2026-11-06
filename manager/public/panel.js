@@ -102,6 +102,9 @@ function render() {
 async function reload() {
   state = await api();
   render();
+  $("connection-status").textContent = state.online
+    ? "TV conectada"
+    : "TV sem contato recente";
 }
 async function save() {
   state = await api("configuration", "PUT", {
@@ -115,6 +118,25 @@ $("login").onsubmit = safely(async () => {
   device = field($("login"), "device").value.trim();
   key = field($("login"), "key").value.trim();
   await reload();
+  const ip = field($("login"), "ip").value.trim(),
+    mac = field($("login"), "mac")
+      .value.trim()
+      .toLowerCase()
+      .replace(/[:-]/g, "");
+  if (
+    (ip && ip !== state.device.ip) ||
+    (mac &&
+      mac !==
+        String(state.device.mac || "")
+          .toLowerCase()
+          .replace(/[:-]/g, ""))
+  ) {
+    key = "";
+    state = null;
+    throw Error(
+      "IP ou MAC informado não corresponde aos dados registrados pela TV. Confira ou deixe esses campos opcionais vazios.",
+    );
+  }
   $("login").hidden = true;
   $("workspace").hidden = false;
   field($("login"), "key").value = "";
@@ -207,3 +229,93 @@ for (const [id, action, method] of [
         : "Perfil removido.",
     );
   });
+
+async function pairFromCode() {
+  const params = new URLSearchParams(location.hash.slice(1)),
+    token = params.get("pair");
+  if (!token) return;
+  history.replaceState(null, "", location.pathname);
+  notice("Solicitando autorização na TV…");
+  try {
+    let response = await fetch("/api/pair/" + encodeURIComponent(token), {
+      method: "POST",
+    });
+    let request = await response.json();
+    if (!response.ok) throw Error(request.error);
+    notice(
+      "Confirme na TV o código " +
+        request.code +
+        ". O pedido expira em dois minutos.",
+    );
+    $("login").hidden = true;
+    const timer = setInterval(async () => {
+      try {
+        if (Date.now() >= request.expires) {
+          clearInterval(timer);
+          $("login").hidden = false;
+          notice("Código expirado. Gere outro QR Code na TV.");
+          return;
+        }
+        const r = await fetch("/api/pair/" + token, {
+          headers: { "X-Pairing-Claim": request.claim },
+        });
+        const result = await r.json();
+        if (!r.ok) throw Error("Pareamento recusado ou expirado");
+        if (result.session) {
+          clearInterval(timer);
+          device = result.device;
+          key = result.session;
+          await reload();
+          $("workspace").hidden = false;
+          notice(
+            "Pareado com autorização da TV. Sessão válida por duas horas.",
+          );
+        }
+      } catch (error) {
+        clearInterval(timer);
+        $("login").hidden = false;
+        notice(error.message);
+      }
+    }, 1500);
+  } catch (error) {
+    notice(error.message);
+  }
+}
+void pairFromCode();
+$("copy-device").onclick = safely(async () => {
+  if (!state) throw Error("Conecte uma TV primeiro");
+  const text = JSON.stringify(
+    {
+      id: device,
+      ip: state.device.ip,
+      mac: state.device.mac,
+      painel: location.origin,
+    },
+    null,
+    2,
+  );
+  try {
+    await navigator.clipboard.writeText(text);
+    notice("Informações copiadas.");
+  } catch {
+    const input = document.createElement("textarea");
+    input.value = text;
+    document.body.append(input);
+    input.select();
+    const ok = document.execCommand("copy");
+    input.remove();
+    notice(ok ? "Informações copiadas." : "Seu navegador não permitiu copiar.");
+  }
+});
+setInterval(() => {
+  if (!state || !key || document.hidden) return;
+  void api()
+    .then((result) => {
+      state = result;
+      const el = $("connection-status");
+      el.textContent = state.online ? "TV conectada" : "TV sem contato recente";
+    })
+    .catch(() => {
+      $("connection-status").textContent = "Conexão indisponível";
+    });
+}, 5000);

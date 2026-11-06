@@ -38,6 +38,7 @@ interface State {
   updateEpg: (s: Source) => Promise<void>;
 }
 let importController: AbortController | undefined;
+let settingsWrites: Promise<unknown> = Promise.resolve();
 const writes = new Map<string, Promise<Media>>();
 function persistMedia(m: Media, p: Partial<Media>) {
   const task = (writes.get(m.id) || Promise.resolve())
@@ -212,7 +213,17 @@ export const useStore = create<State>((set, get) => ({
       set({ items: get().items.map((i) => (i.id === m.id ? next : i)) });
   },
   configure: async (settings) => {
-    await db.settings.put({ id: "main", value: settings });
+    const previous = get().settings;
     set({ settings });
+    const write = settingsWrites
+      .catch(() => {})
+      .then(() => db.settings.put({ id: "main", value: settings }));
+    settingsWrites = write;
+    try {
+      await write;
+    } catch (error) {
+      if (get().settings === settings) set({ settings: previous });
+      throw error;
+    }
   },
 }));

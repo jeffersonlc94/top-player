@@ -93,3 +93,14 @@ O menu Áudio e legendas usa informações reais de idioma de AVPlay/HTML5, dife
 - Identidade visual mantida. Técnicas inspiradas em Rusty24h/Tizen-IPTV-Player com crédito e licença MIT no pacote e na tela Sobre. Ver THIRD_PARTY_NOTICES.md.
 
 Validação automatizada inclui 210 mil registros para verificar que progresso não notifica a biblioteca, rollback após falha de gravação, leitura M3U fragmentada, cancelamento, faixas tardias, identificação XMLTV e reconexão de TV ao vivo no navegador. Os testes no navegador usam mídias e APIs sintéticas; codecs e decodificação devem ser verificados na TV real.
+
+## Correções 1.4.0
+
+- Canais com o mesmo nome ou identificador EPG mantêm links distintos. A atualização da fonte migra favoritos e histórico pelo link/categoria exatos; é necessário atualizar a lista para recuperar canais descartados por versões anteriores.
+- Configurações abrem sem varrer todos os formatos do catálogo. Essa análise ocorre em lotes somente na aba Player. O foco inicial fica na primeira aba, a navegação principal se recolhe e os seletores próprios permitem setas, OK e Voltar sem alterar o valor.
+- Pesquisa de canais pelo botão de lupa; setas permanecem na lista, inclusive entre páginas. Classificação de conteúdo automática, sem campo manual.
+- Destaques da Home alternam filmes reais da biblioteca, com intervalo configurável, controles, detalhes, favoritos e imagens em cache. Ícones próprios padronizados preservam a identidade visual.
+- Idiomas usam metadados reais das faixas, incluindo informações adicionais da faixa ativa no AVPlay. Ausência de metadados resulta em “Idioma não identificado”; não é possível deduzir o idioma pela posição da faixa.
+- Pareamento do celular por QR temporário, sem Device Key no código e com autorização explícita na TV. O painel continua sendo um serviço no computador da mesma rede; consulte manager/README.md.
+
+Verificação na Samsung Tizen 9: reimportação concluída com 211.642 registros normalizados, 1.341 canais ao vivo (antes 433), 300 canais nas categorias esportivas e 1.558 programas EPG. Esportes TV: 70; Esportes PPV: 77; Premiere: 36. Após reinstalação, os 1.341 canais permaneceram no cache e um canal real reproduziu em AVPlay PLAYING. Configurações abriu com foco em Geral, os seletores próprios e o QR temporário foram verificados no aparelho. A quota continuou em 80 MiB, com uso observado de cerca de 39,4 MiB. Resultados pontuais desta fonte/modelo; idiomas dependem dos metadados efetivamente fornecidos. A validação automatizada desta versão passou em 48 testes de lógica e 11 de navegador.
