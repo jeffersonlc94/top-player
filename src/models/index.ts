@@ -98,6 +98,7 @@ export interface Settings {
   streamFormat: StreamFormat;
   subtitles: SubtitleStyle;
   autoNext: boolean;
+  tvNetworkEnabled: boolean;
   managerUrl: string;
   managerRevision: number;
   tmdbEnabled: boolean;
@@ -125,6 +126,7 @@ export const defaults: Settings = {
   streamFormat: "auto",
   subtitles: subtitleDefaults,
   autoNext: true,
+  tvNetworkEnabled: false,
   managerUrl: "",
   managerRevision: 0,
   tmdbEnabled: false,

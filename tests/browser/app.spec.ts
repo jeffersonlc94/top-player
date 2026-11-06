@@ -631,87 +631,105 @@ test("Home alterna destaques reais e detalhes não oferecem classificação manu
   await expect(page.getByText("Classificação", { exact: true })).toHaveCount(0);
 });
 
-test("QR usa código temporário e exige botão de autorização na TV", async ({
+test("QR aponta para a TV e exige autorização; desligar encerra o acesso", async ({
   page,
 }) => {
-  let approved = false;
-  await page.route(
-    "https://manager.example/api/devices/*/pairing",
-    async (route) => {
-      const request = route.request();
-      if (request.method() === "PUT")
-        approved = JSON.parse(request.postData() || "{}").approve === true;
-      const pair = {
-        token: "b".repeat(64),
-        code: "1234",
-        expires: Date.now() + 120000,
-        status: request.method() === "POST" ? "waiting" : "claimed",
-      };
-      await route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify(
-          request.method() === "GET"
-            ? { requests: [pair] }
-            : request.method() === "PUT"
-              ? { ok: true }
-              : pair,
-        ),
-      });
-    },
-  );
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.tvResponses = [];
+    w.Worker = class {
+      onmessage: any;
+      onerror: any;
+      terminated = false;
+      constructor() {
+        w.tvWorker = this;
+      }
+      postMessage(data: any) {
+        if (data.op === "start")
+          queueMicrotask(() =>
+            this.onmessage({
+              data: { type: "ready", origin: "http://192.168.0.4:8791" },
+            }),
+          );
+        if (data.op === "response") w.tvResponses.push(data);
+      }
+      terminate() {
+        this.terminated = true;
+      }
+    };
+  });
   await page.goto("/");
   await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
-  await page.evaluate(async () => {
-    const { useStore } = await import("/src/app/store.ts" as string);
-    await useStore.getState().configure({
-      ...useStore.getState().settings,
-      managerUrl: "https://manager.example",
-    });
-  });
   await page
     .getByRole("button", { name: "⚙ Configurações", exact: true })
     .click();
   await page.getByRole("button", { name: "Dispositivo", exact: true }).click();
   await expect(
-    page.getByAltText("QR Code temporário de pareamento"),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Autorizar celular" }),
-  ).toBeVisible();
-  expect(approved).toBe(false);
-  await page.getByRole("button", { name: "Autorizar celular" }).click();
-  expect(approved).toBe(true);
-  await expect(page.locator(".device-code strong")).toHaveCount(0);
+    page.getByPlaceholder("http://IP_DO_COMPUTADOR:8790"),
+  ).toHaveCount(0);
+  const toggle = page.getByLabel("Permitir acesso pelo celular nesta rede");
+  await toggle.check();
+  await expect(page.getByAltText("QR Code para acessar esta TV")).toBeVisible();
+  await expect(page.locator(".tv-network-pairing .panel-address")).toHaveText(
+    "http://192.168.0.4:8791",
+  );
   await page.evaluate(async () => {
-    const { useStore } = await import("/src/app/store.ts" as string);
-    useStore.setState({ managerStatus: "Conectado ao painel" });
+    const { useTvNetwork } = await import("/src/lan/server.ts" as string);
+    const w = window as any;
+    w.tvWorker.onmessage({
+      data: {
+        type: "request",
+        id: 1,
+        method: "POST",
+        path: "/api/pair",
+        headers: {},
+        body: JSON.stringify({
+          token: useTvNetwork.getState().invitation.token,
+        }),
+      },
+    });
   });
-  await expect(page.locator(".connection-state.online")).toContainText(
-    "Conectado",
-  );
   await expect(
-    page.getByRole("button", { name: "Conectar painel", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Desconectar painel", exact: true }),
-  ).toHaveCount(1);
-  await expect(
-    page.getByText(
-      "Celular autorizado. A página de gerenciamento abrirá no celular.",
-    ),
+    page.getByRole("button", { name: "Autorizar celular", exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Desconectar painel", exact: true })
-    .click();
-  await expect(page.locator(".connection-state.offline")).toContainText(
-    "Desconectado",
+  await expect(page.getByAltText("QR Code para acessar esta TV")).toHaveCount(
+    0,
   );
-  await expect(
-    page.getByRole("button", { name: "Conectar painel", exact: true }),
-  ).toHaveCount(1);
-  await expect(
-    page.getByRole("button", { name: "Desconectar painel", exact: true }),
-  ).toHaveCount(0);
+  const pending = await page.evaluate(async () => {
+    const { pairing } = await import("/src/lan/server.ts" as string);
+    const pair = JSON.parse(
+      (window as any).tvResponses.find((r: any) => r.id === 1).body,
+    );
+    (window as any).testSession = pair.session;
+    return {
+      codeLength: pair.code.length,
+      authorized: pairing.authorized(pair.session),
+    };
+  });
+  expect(pending).toEqual({ codeLength: 4, authorized: false });
+  await page
+    .getByRole("button", { name: "Autorizar celular", exact: true })
+    .click();
+  expect(
+    await page.evaluate(async () => {
+      const { pairing } = await import("/src/lan/server.ts" as string);
+      return pairing.authorized((window as any).testSession);
+    }),
+  ).toBe(true);
+  await toggle.uncheck();
+  await page.waitForTimeout(150);
+  expect(
+    await page.evaluate(async () => {
+      const { pairing } = await import("/src/lan/server.ts" as string);
+      return pairing.authorized((window as any).testSession);
+    }),
+  ).toBe(false);
+  expect(await page.evaluate(() => (window as any).tvWorker.terminated)).toBe(
+    true,
+  );
+  await expect(page.locator(".connection-state.offline")).toContainText(
+    "Desligado",
+  );
 });
 
 test("séries visíveis atualizam capas e episódios automaticamente sem consulta manual", async ({
@@ -1424,4 +1442,26 @@ test("categorias e foco ficam inteiros em Filmes, Séries e TV ao vivo", async (
       .locator("strong")
       .evaluate((el) => getComputedStyle(el).whiteSpace),
   ).toBe("normal");
+});
+
+test("prévia de legenda é compacta e recebe foco ao descer", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "⚙ Configurações", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Legendas", exact: true }).click();
+  const shadow = page.getByLabel("Sombra", { exact: true });
+  await shadow.focus();
+  await page.keyboard.press("ArrowDown");
+  const preview = page.getByRole("img", { name: "Prévia da legenda" });
+  await expect(preview).toBeFocused();
+  await expect(preview).toContainText("Assim suas legendas aparecerão.");
+  const box = await preview.boundingBox();
+  expect(box!.height).toBeLessThan(200);
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThan(1080);
+  await page.keyboard.press("ArrowUp");
+  await expect(shadow).toBeFocused();
 });

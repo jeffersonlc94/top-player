@@ -1,3 +1,4 @@
+import { useTvNetworkServer } from "../lan/server";
 import { useCatalogArtwork } from "../services/catalogArtwork";
 import { Icon } from "../components/Icon";
 import { HomeHero } from "../components/HomeHero";
@@ -67,6 +68,7 @@ export function App() {
     [exit, setExit] = useState(false),
     [notice, setNotice] = useState(""),
     [loaded, setLoaded] = useState(false);
+  useTvNetworkServer(settingsReady && settings.tvNetworkEnabled);
   useCatalogArtwork(settingsReady && !busy && !playing, section);
   const previous = useRef<HTMLElement | null>(null),
     liveRows = useRef<Media[]>([]),

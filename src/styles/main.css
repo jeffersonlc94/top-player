@@ -2205,3 +2205,48 @@ a:focus-visible {
 .modal button {
   scroll-margin: 0.6rem;
 }
+
+.subtitle-preview {
+  height: auto;
+  min-height: 5rem;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  scroll-margin-block: 1rem 4rem;
+}
+.subtitle-preview small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.subtitle-preview .subtitle {
+  position: static;
+  transform: none;
+  width: 100%;
+  pointer-events: none;
+}
+.subtitle-preview:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.tv-network-pairing {
+  min-width: 0;
+}
+.tv-network-pairing .device-qr {
+  width: 240px;
+  height: 240px;
+  max-width: 100%;
+  display: block;
+  border-radius: 10px;
+  background: white;
+  margin: 1rem 0;
+}
+.pair-request {
+  padding: 0.8rem;
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+  margin-top: 1rem;
+}

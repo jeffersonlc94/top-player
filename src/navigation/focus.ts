@@ -73,16 +73,22 @@ export function installRemote(back: () => void) {
       return;
     }
     const root = document.querySelector('[role="dialog"]') || document;
+    const active = document.activeElement as HTMLElement;
+    const settingsGroup = active?.closest(".settings-content,.settings-tabs");
+    const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
     const items = Array.from(
       root.querySelectorAll<HTMLElement>(
         'button,input,select,textarea,a[href],[tabindex="0"]',
       ),
-    ).filter(
-      (el) =>
-        !el.hasAttribute("disabled") && el.getBoundingClientRect().width > 0,
-    );
+    )
+      .filter(
+        (el) =>
+          !el.hasAttribute("disabled") && el.getBoundingClientRect().width > 0,
+      )
+      .filter(
+        (el) => !vertical || !settingsGroup || settingsGroup.contains(el),
+      );
     if (!e.key.startsWith("Arrow")) return;
-    const active = document.activeElement as HTMLElement;
     if (
       ["INPUT", "TEXTAREA"].includes(active?.tagName) &&
       !["ArrowUp", "ArrowDown"].includes(e.key)
@@ -93,7 +99,23 @@ export function installRemote(back: () => void) {
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     });
     e.preventDefault();
-    const next = items[nextFocus(rects, items.indexOf(active), e.key)];
+    const index = items.indexOf(active);
+    let next = items[nextFocus(rects, index, e.key)];
+    if (vertical && settingsGroup && index >= 0) {
+      const candidates =
+        e.key === "ArrowDown"
+          ? items.slice(index + 1)
+          : items.slice(0, index).reverse();
+      const y =
+        active.getBoundingClientRect().top +
+        active.getBoundingClientRect().height / 2;
+      next =
+        candidates.find((el) => {
+          const r = el.getBoundingClientRect(),
+            center = r.top + r.height / 2;
+          return e.key === "ArrowDown" ? center > y + 3 : center < y - 3;
+        }) || active;
+    }
     next?.focus();
     next?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };

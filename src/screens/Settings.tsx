@@ -10,9 +10,9 @@ import { Subtitle } from "../components/Subtitle";
 import { deviceIdentity } from "../services/device";
 import { formatsFor, formatLabels } from "../player/formats";
 import type { StreamFormat } from "../models";
-const DevicePairing = lazy(() =>
-  import("../components/DevicePairing").then((module) => ({
-    default: module.DevicePairing,
+const TvNetworkPairing = lazy(() =>
+  import("../components/TvNetworkPairing").then((module) => ({
+    default: module.TvNetworkPairing,
   })),
 );
 const tabs = [
@@ -38,7 +38,6 @@ export function SettingsScreen({
     load,
     updateEpg,
     busy,
-    managerStatus,
     vpnProfile,
   } = useStore();
   const [tab, setTab] = useState<string | null>(
@@ -47,8 +46,6 @@ export function SettingsScreen({
     [notice, setNotice] = useState(""),
     [estimate, setEstimate] = useState(""),
     [epgSource, setEpgSource] = useState("");
-  const panelConnected =
-    !!settings.managerUrl && managerStatus === "Conectado ao painel";
   const identity = useMemo(deviceIdentity, []);
   const [allowedFormats, setAllowedFormats] = useState(
     new Set<StreamFormat>(["auto"]),
@@ -455,10 +452,17 @@ export function SettingsScreen({
                       : "Sombra"}
                 </label>
               ))}
-              <div className="subtitle-preview">
+              <div
+                className="subtitle-preview"
+                tabIndex={0}
+                role="img"
+                aria-label="Prévia da legenda"
+              >
+                <small>Prévia da legenda</small>
                 <Subtitle
                   text="Assim suas legendas aparecerão."
-                  style={settings.subtitles}
+                  style={{ ...settings.subtitles, enabled: true }}
+                  preview
                 />
               </div>
               <p>
@@ -659,18 +663,9 @@ export function SettingsScreen({
           {tab === "Dispositivo" && (
             <section className="device-section">
               <h2>Seu dispositivo</h2>
-              <p
-                className={`connection-state ${settings.managerUrl && managerStatus === "Conectado ao painel" ? "online" : "offline"}`}
-                role="status"
-              >
-                <span className="status-dot" />
-                {settings.managerUrl && managerStatus === "Conectado ao painel"
-                  ? "Conectado"
-                  : "Desconectado"}
-              </p>
               <div className="device-columns">
-                <Suspense fallback={<p>Preparando pareamento…</p>}>
-                  <DevicePairing base={settings.managerUrl} />
+                <Suspense fallback={<p>Preparando acesso pela TV…</p>}>
+                  <TvNetworkPairing />
                 </Suspense>
                 <div className="device-management">
                   <dl className="device-info">
@@ -683,65 +678,9 @@ export function SettingsScreen({
                     <dt>Identificador</dt>
                     <dd>{identity.id}</dd>
                   </dl>
-                  <h3>Painel pelo navegador</h3>
                   <p>
-                    O serviço de gerenciamento deve estar em um computador ou
-                    servidor da mesma rede e permanecer ligado para usar o
-                    painel. A TV continua reproduzindo suas fontes com o serviço
-                    desligado.
-                  </p>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const value = String(
-                        new FormData(e.currentTarget).get("managerUrl") || "",
-                      );
-                      try {
-                        const u = new URL(value);
-                        if (
-                          !["http:", "https:"].includes(u.protocol) ||
-                          u.username ||
-                          u.password
-                        )
-                          throw Error();
-                        void save({ managerUrl: u.origin, managerRevision: 0 });
-                      } catch {
-                        setNotice("Informe um URL HTTP ou HTTPS valido.");
-                      }
-                    }}
-                  >
-                    <label>
-                      URL do painel
-                      <input
-                        name="managerUrl"
-                        type="url"
-                        defaultValue={settings.managerUrl}
-                        placeholder="http://IP_DO_COMPUTADOR:8790"
-                      />
-                    </label>
-                    {!panelConnected && <button>Conectar painel</button>}
-                    {panelConnected && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          useStore.setState({ managerStatus: "Desconectado" });
-                          void save({ managerUrl: "", managerRevision: 0 });
-                        }}
-                      >
-                        Desconectar painel
-                      </button>
-                    )}
-                  </form>
-                  <p role="status">{managerStatus}</p>
-                  {settings.managerUrl && (
-                    <p className="panel-address">
-                      {settings.managerUrl}/?device={identity.id}
-                    </p>
-                  )}
-                  <p>
-                    Use os quatro números temporários ou o QR Code e autorize
-                    nesta TV. Prefira HTTPS; HTTP na rede local não criptografa
-                    os dados.
+                    O QR Code aponta para o endereço desta TV na rede local. O
+                    computador não participa da conexão.
                   </p>
                 </div>
               </div>
@@ -831,7 +770,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.7.2</h2>
+              <h2>TOP PLAYER 1.8.0</h2>
               <button
                 onClick={() => setNotice(JSON.stringify(performanceSummary()))}
               >
