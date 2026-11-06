@@ -148,7 +148,7 @@ export function startManagement() {
         items: current.items.length,
         programmes: current.epg.length,
         busy: current.busy,
-        version: "1.4.0",
+        version: "1.4.1",
       });
       if (current.managerStatus !== "Conectado ao painel")
         useStore.setState({ managerStatus: "Conectado ao painel" });

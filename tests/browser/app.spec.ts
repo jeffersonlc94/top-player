@@ -297,6 +297,15 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   await expect(
     page.getByRole("button", { name: "Inglês", exact: true }),
   ).toBeVisible();
+  await expect(page.getByText("Deslocamento:", { exact: false })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "Ajustar tempo da legenda" }).click();
+  await expect(
+    page.getByRole("button", { name: "Atrasar legenda · 0,25 s" }),
+  ).toBeVisible();
+  const panel = await page.locator(".track-panel").boundingBox();
+  expect(panel!.width).toBeLessThanOrEqual(1920 * 0.34);
   await page.getByRole("button", { name: "Concluir", exact: true }).click();
   await page.getByRole("button", { name: "← Fechar", exact: true }).click();
   await page
@@ -426,11 +435,17 @@ test("detalhes M3U consultam metadados da fonte por correspondência única", as
   await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
   await page.locator(".card").first().click();
   await expect(
+    page.getByRole("button", { name: "▶ Assistir", exact: true }),
+  ).toBeFocused();
+  await expect(
     page.getByText("Sinopse fornecida pela fonte de teste.", { exact: true }),
   ).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
   await page.locator(".card").first().click();
+  await expect(
+    page.getByRole("button", { name: "▶ Assistir", exact: true }),
+  ).toBeFocused();
   await expect(
     page.getByText("Sinopse fornecida pela fonte de teste.", { exact: true }),
   ).toBeVisible();
@@ -447,6 +462,14 @@ test("seletores TV fecham por Voltar sem alterar valor e restauram foco", async 
     page.getByRole("button", { name: "Geral", exact: true }),
   ).toBeFocused();
   await expect(page.locator("select")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Aparência", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Aparência", exact: true }).click();
+  await expect(
+    page.getByLabel("Cor principal hexadecimal", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Geral", exact: true }).click();
   const combo = page.getByRole("combobox", { name: "Intervalo dos destaques" });
   await combo.click();
   await page.keyboard.press("ArrowDown");
@@ -504,7 +527,9 @@ test("primeiro canal mantém foco ao subir e pesquisa só abre pela lupa", async
   ).toHaveCount(0);
   for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowDown");
   await expect(page.locator(".live-channel").first()).toBeFocused();
-  await expect(page.locator(".live-channel .channel-number").first()).toHaveText("31");
+  await expect(
+    page.locator(".live-channel .channel-number").first(),
+  ).toHaveText("31");
   await page
     .getByRole("button", { name: "Pesquisar canais", exact: true })
     .click();
@@ -591,12 +616,10 @@ test("QR usa código temporário e exige botão de autorização na TV", async (
   await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
   await page.evaluate(async () => {
     const { useStore } = await import("/src/app/store.ts" as string);
-    await useStore
-      .getState()
-      .configure({
-        ...useStore.getState().settings,
-        managerUrl: "https://manager.example",
-      });
+    await useStore.getState().configure({
+      ...useStore.getState().settings,
+      managerUrl: "https://manager.example",
+    });
   });
   await page
     .getByRole("button", { name: "⚙ Configurações", exact: true })
@@ -615,5 +638,94 @@ test("QR usa código temporário e exige botão de autorização na TV", async (
     page.getByText(
       "Celular autorizado. A página de gerenciamento abrirá no celular.",
     ),
+  ).toBeVisible();
+});
+
+test("séries visíveis atualizam capas e episódios automaticamente sem consulta manual", async ({
+  page,
+}) => {
+  await page.route("https://auto.example/player_api.php?*", (route) => {
+    const u = new URL(route.request().url());
+    const action = u.searchParams.get("action");
+    const id = u.searchParams.get("series_id");
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify(
+        action === "get_series"
+          ? [
+              { series_id: 10, name: "Série Alfa" },
+              { series_id: 20, name: "Série Beta" },
+            ]
+          : {
+              info: {
+                cover: `https://auto.example/${id}.jpg`,
+                plot: `Sinopse ${id}`,
+              },
+              episodes: {
+                "1": [
+                  {
+                    id: Number(id) + 1,
+                    episode_num: 1,
+                    title: "Primeiro episódio",
+                    container_extension: "mp4",
+                    info: { plot: "Episódio da fonte" },
+                  },
+                ],
+              },
+            },
+      ),
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "auto",
+      name: "Fonte",
+      type: "m3u",
+      kind: "live",
+      url: "https://auto.example/get.php",
+      username: "demo",
+      password: "synthetic",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+      updated: Date.now(),
+    });
+    await db.media.bulkPut(
+      ["Alfa", "Beta"].map((n, i) => ({
+        id: "auto-" + i,
+        sourceId: "auto",
+        externalId: n,
+        title: "Série " + n,
+        kind: "series",
+        category: "Séries",
+        image: "https://auto.example/wrong.jpg",
+        added: i,
+      })),
+    );
+    await useStore.getState().load();
+  });
+  await page.getByRole("button", { name: "▤ Séries", exact: true }).click();
+  await page.locator(".catalog-categories button").first().click();
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const { db } = await import("/src/database/db.ts" as string);
+        return (await db.media.toArray())
+          .filter((m: any) => m.metadataSource === "provider")
+          .map((m: any) => m.image)
+          .sort();
+      }),
+    )
+    .toEqual(["https://auto.example/10.jpg", "https://auto.example/20.jpg"]);
+  await page.locator(".card").first().click();
+  await expect(
+    page.getByText("Primeiro episódio", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "▶ Assistir episódio", exact: true }),
   ).toBeVisible();
 });

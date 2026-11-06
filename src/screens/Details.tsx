@@ -5,9 +5,10 @@ import type { Media } from "../models";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
 import { PosterImage } from "../components/PosterImage";
-import { episodes } from "../providers/XtreamProvider";
+
 import {
   supportsMetadata,
+  sourceEpisodes,
   sourceMetadata,
   searchMetadata,
   tmdbDetails,
@@ -23,7 +24,7 @@ export function Details({
   onClose: () => void;
   onPlay: (m: Media, start?: number) => void;
 }) {
-  const { items, sources, settings, epg, patch, load } = useStore();
+  const { items, sources, settings, epg, patch } = useStore();
   const latest = items.find((m) => m.id === item.id) || item;
   const [season, setSeason] = useState(latest.season || 1),
     [notice, setNotice] = useState(""),
@@ -51,7 +52,8 @@ export function Details({
       !source ||
       !supportsMetadata(source) ||
       latest.kind === "live" ||
-      Date.now() - (latest.metadataChecked || 0) < 3600000
+      (latest.metadataSource === "provider" &&
+        Date.now() - (latest.metadataChecked || 0) < 3600000)
     )
       return;
     let cancelled = false;
@@ -67,7 +69,10 @@ export function Details({
           );
       })
       .catch(() => {
-        if (!cancelled) void patch(latest, { metadataChecked: Date.now() });
+        if (!cancelled)
+          setNotice(
+            "Detalhes da fonte indisponíveis no momento. Nova tentativa ao reabrir.",
+          );
       })
       .finally(() => {
         if (!cancelled) setBusy(false);
@@ -75,6 +80,66 @@ export function Details({
     return () => {
       cancelled = true;
     };
+  }, [item.id]);
+  const refreshEpisodes = async () => {
+    if (!source || !supportsMetadata(source)) return;
+    setBusy(true);
+    try {
+      const rows = await sourceEpisodes(source, latest);
+      const old = new Map(useStore.getState().items.map((m) => [m.id, m]));
+      const byUrl = new Map(
+        related.filter((m) => m.url).map((m) => [m.url, m]),
+      );
+      const next = rows.map((m) => {
+        const previous = old.get(m.id) || byUrl.get(m.url);
+        return {
+          ...m,
+          ...(previous
+            ? {
+                id: previous.id,
+                favorite: previous.favorite,
+                position: previous.position,
+                watched: previous.watched,
+                lastWatched: previous.lastWatched,
+              }
+            : {}),
+        };
+      });
+      await db.media.bulkPut(next);
+      const merged = new Map(useStore.getState().items.map((m) => [m.id, m]));
+      next.forEach((m) => merged.set(m.id, m));
+      useStore.setState({ items: [...merged.values()] });
+      setSeason((previous) =>
+        next.some((m) => m.season === previous)
+          ? previous
+          : next[0]?.season || 1,
+      );
+      if (!rows.length) setNotice("A fonte não disponibilizou episódios.");
+      else
+        sessionStorage.setItem(
+          "episodes-updated:" + latest.id,
+          String(Date.now()),
+        );
+    } catch {
+      setNotice(
+        "Não foi possível atualizar os episódios. Os dados salvos foram mantidos.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (
+      latest.kind !== "series" ||
+      latest.episode ||
+      !source ||
+      !supportsMetadata(source)
+    )
+      return;
+    // Refresh on opening, at most once per hour; existing episodes remain usable.
+    const key = "episodes-updated:" + latest.id;
+    if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 3600000) return;
+    void refreshEpisodes();
   }, [item.id]);
   const guideIndex = useMemo(
     () => epgIndex(epg, settings.epgShift),
@@ -97,7 +162,7 @@ export function Details({
         {latest.banner && (
           <img className="details-backdrop" src={latest.banner} alt="" />
         )}
-        <button className="close" autoFocus onClick={onClose}>
+        <button className="close" onClick={onClose}>
           ← Voltar
         </button>
         <div className="details-top">
@@ -179,6 +244,7 @@ export function Details({
                       </button>
                     )}
                   <button
+                    data-initial-focus
                     className={latest.position ? "" : "primary"}
                     onClick={() => onPlay(latest, 0)}
                   >
@@ -233,34 +299,11 @@ export function Details({
         {latest.kind === "series" && !latest.episode && (
           <section>
             <h2>Temporadas e episódios</h2>
-            {source?.type === "xtream" && (
+            {source && supportsMetadata(source) && (
               <button
                 disabled={busy}
                 onClick={async () => {
-                  setBusy(true);
-                  try {
-                    const rows = await episodes(source, latest);
-                    const old = new Map(items.map((m) => [m.id, m]));
-                    await db.media.bulkPut(
-                      rows.map((m) => ({
-                        ...m,
-                        ...(old.get(m.id)
-                          ? {
-                              favorite: old.get(m.id)?.favorite,
-                              position: old.get(m.id)?.position,
-                              watched: old.get(m.id)?.watched,
-                              lastWatched: old.get(m.id)?.lastWatched,
-                            }
-                          : {}),
-                      })),
-                    );
-                    await load();
-                    setSeason(rows[0]?.season || 1);
-                  } catch {
-                    setNotice("A fonte não disponibilizou episódios.");
-                  } finally {
-                    setBusy(false);
-                  }
+                  await refreshEpisodes();
                 }}
               >
                 Atualizar episódios

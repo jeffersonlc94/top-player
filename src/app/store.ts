@@ -34,6 +34,9 @@ interface State {
   load: () => Promise<void>;
   refresh: (s: Source) => Promise<void>;
   patch: (m: Media, p: Partial<Media>) => Promise<void>;
+  enrich: (
+    changes: { item: Media; changes: Partial<Media> }[],
+  ) => Promise<void>;
   configure: (s: Settings) => Promise<void>;
   updateEpg: (s: Source) => Promise<void>;
 }
@@ -211,6 +214,13 @@ export const useStore = create<State>((set, get) => ({
     const next = await persistMedia(m, p);
     if (publish)
       set({ items: get().items.map((i) => (i.id === m.id ? next : i)) });
+  },
+  enrich: async (changes) => {
+    const saved = await Promise.all(
+      changes.map(({ item, changes }) => persistMedia(item, changes)),
+    );
+    const byId = new Map(saved.map((m) => [m.id, m]));
+    set({ items: get().items.map((m) => byId.get(m.id) || m) });
   },
   configure: async (settings) => {
     const previous = get().settings;

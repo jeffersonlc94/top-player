@@ -1,3 +1,4 @@
+import { useAutomaticMetadata } from "../services/automaticMetadata";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Media } from "../models";
 import { PosterImage } from "../components/PosterImage";
@@ -32,6 +33,7 @@ export function HomeHero({
   const featured =
     pool.find((m) => m.id === selected) ||
     pool[seed.current % Math.max(1, pool.length)];
+  useAutomaticMetadata(featured ? [featured] : []);
   const advance = (direction: number) => {
     if (!pool.length) return;
     const index = pool.findIndex((m) => m.id === featured?.id);
@@ -49,7 +51,9 @@ export function HomeHero({
   return (
     <div ref={root} className="hero">
       {(featured?.banner || featured?.image) && (
-        <div className="hero-art">
+        <div
+          className={`hero-art ${featured.banner ? "hero-backdrop" : "hero-poster"}`}
+        >
           <PosterImage url={featured.banner || featured.image || ""} />
         </div>
       )}

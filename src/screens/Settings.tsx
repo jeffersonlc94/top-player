@@ -17,6 +17,7 @@ const DevicePairing = lazy(() =>
 );
 const tabs = [
   "Geral",
+  "Aparência",
   "Player",
   "Legendas",
   "Listas IPTV",
@@ -117,7 +118,7 @@ export function SettingsScreen({
         <div className="settings-content">
           {tab === "Geral" && (
             <section>
-              <h2>Aparência e preferências</h2>
+              <h2>Preferências gerais</h2>
               <label>
                 Alternar destaques da Home
                 <TVSelect
@@ -135,6 +136,19 @@ export function SettingsScreen({
                 </TVSelect>
               </label>
               <p>Português brasileiro · Interface para tela grande</p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.restoreSection}
+                  onChange={(e) => save({ restoreSection: e.target.checked })}
+                />{" "}
+                Abrir na última seção visitada
+              </label>
+            </section>
+          )}
+          {tab === "Aparência" && (
+            <section>
+              <h2>Aparência</h2>
               <div className="actions">
                 <button
                   aria-pressed={settings.theme === "black"}
@@ -154,14 +168,6 @@ export function SettingsScreen({
                 value={settings.accent}
                 onChange={(accent) => save({ accent })}
               />
-              <label>
-                <input
-                  type="checkbox"
-                  checked={settings.restoreSection}
-                  onChange={(e) => save({ restoreSection: e.target.checked })}
-                />{" "}
-                Abrir na última seção visitada
-              </label>
             </section>
           )}
           {tab === "Player" && (
@@ -764,7 +770,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.4.0</h2>
+              <h2>TOP PLAYER 1.4.1</h2>
               <button
                 onClick={() => setNotice(JSON.stringify(performanceSummary()))}
               >

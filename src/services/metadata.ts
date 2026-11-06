@@ -1,6 +1,6 @@
 import { exactMetadataMatch } from "./metadataMatching";
 import type { Media, Settings, Source } from "../models";
-import { xtream } from "../providers/XtreamProvider";
+import { episodes, xtream } from "../providers/XtreamProvider";
 const text = (v: unknown) => (typeof v === "string" ? v : undefined);
 const array = (v: unknown) =>
   Array.isArray(v)
@@ -129,9 +129,24 @@ export async function sourceMetadata(source: Source, item: Media) {
   const fields = providerMetadata(info);
   return {
     ...fields,
+    ...(item.kind === "series" && !item.episode ? { externalId } : {}),
     metadataSource: "provider" as const,
     metadataChecked: Date.now(),
   };
+}
+export async function sourceEpisodes(source: Source, item: Media) {
+  if (!supportsMetadata(source)) return [];
+  const metadata =
+    source.type === "m3u" ? await sourceMetadata(source, item) : {};
+  const bridge =
+    source.type === "xtream"
+      ? source
+      : {
+          ...source,
+          type: "xtream" as const,
+          url: new URL("./", source.url).href,
+        };
+  return episodes(bridge, { ...item, ...metadata });
 }
 export async function searchMetadata(item: Media, settings: Settings) {
   if (!settings.tmdbEnabled || !settings.tmdbToken)

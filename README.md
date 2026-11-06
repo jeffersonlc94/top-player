@@ -104,3 +104,11 @@ Validação automatizada inclui 210 mil registros para verificar que progresso n
 - Pareamento do celular por QR temporário, sem Device Key no código e com autorização explícita na TV. O painel continua sendo um serviço no computador da mesma rede; consulte manager/README.md.
 
 Verificação na Samsung Tizen 9: reimportação concluída com 211.642 registros normalizados, 1.341 canais ao vivo (antes 433), 300 canais nas categorias esportivas e 1.558 programas EPG. Esportes TV: 70; Esportes PPV: 77; Premiere: 36. Após reinstalação, os 1.341 canais permaneceram no cache e um canal real reproduziu em AVPlay PLAYING. Configurações abriu com foco em Geral, os seletores próprios e o QR temporário foram verificados no aparelho. A quota continuou em 80 MiB, com uso observado de cerca de 39,4 MiB. Resultados pontuais desta fonte/modelo; idiomas dependem dos metadados efetivamente fornecidos. A validação automatizada desta versão passou em 48 testes de lógica e 11 de navegador.
+
+## Ajustes 1.4.1
+
+Capas e sinopses são consultadas automaticamente na fonte para a página visível, com duas consultas simultâneas, cache de uma hora e espera entre lotes. A biblioteca inteira não é consultada em segundo plano. Episódios são atualizados ao abrir uma série compatível (M3U com API da fonte ou Xtream), mantendo os episódios salvos e o histórico. Correspondências ambíguas continuam sem associação automática.
+
+Detalhes de filmes abrem com foco em Assistir. Geral exibe preferências básicas; cores e tema ficam na nova aba Aparência. O menu de áudio/legendas ficou menor, com navegação restrita às opções e ajuste de tempo recolhido. Adiantar/atrasar legenda usa passos de 0,25 segundo; não altera o áudio. A Home enquadra a capa vertical inteira e usa fundos horizontais quando disponíveis.
+
+Na TV real, os 36 títulos da página Netflix consultada receberam 36 capas distintas automaticamente, e Cerco ao Palácio abriu com oito episódios sem atualização manual. O episódio reproduziu via AVPlay; foco inicial do filme e abertura de Geral sem controles de cores foram confirmados. Validação: 48 testes de lógica e 12 de navegador.

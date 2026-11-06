@@ -36,6 +36,7 @@ export function Player({
   const [status, setStatus] = useState("Conectando…"),
     [tracks, setTracks] = useState<Track[]>([]),
     [trackMenu, setTrackMenu] = useState(false),
+    [syncOpen, setSyncOpen] = useState(false),
     [subtitleDelay, setSubtitleDelay] = useState(0),
     [selectedTracks, setSelectedTracks] = useState<Record<string, number>>({}),
     [position, setPosition] = useState(0),
@@ -458,35 +459,46 @@ export function Player({
               host.current
                 ?.querySelector<HTMLElement>("[aria-expanded]")
                 ?.focus();
+            } else if (e.key.startsWith("Arrow")) {
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                const buttons = [
+                  ...e.currentTarget.querySelectorAll<HTMLButtonElement>(
+                    "button:not(:disabled)",
+                  ),
+                ];
+                const index = buttons.indexOf(
+                  document.activeElement as HTMLButtonElement,
+                );
+                const next =
+                  buttons[
+                    Math.max(
+                      0,
+                      Math.min(
+                        buttons.length - 1,
+                        index + (e.key === "ArrowDown" ? 1 : -1),
+                      ),
+                    )
+                  ];
+                next?.focus();
+                next?.scrollIntoView({ block: "nearest" });
+              }
             }
           }}
         >
           <h2>Áudio e legendas</h2>
-          <div className="actions">
-            <span>Sincronia: {subtitleDelay} ms</span>
-            {[-250, 250].map((delta) => (
-              <button
-                key={delta}
-                onClick={() => {
-                  const value = Math.max(
-                    -5000,
-                    Math.min(5000, subtitleDelay + delta),
-                  );
-                  try {
-                    if (!adapter.current?.subtitleDelay) throw Error();
-                    adapter.current.subtitleDelay(value);
-                    setSubtitleDelay(value);
-                    remember({ subtitleDelay: value });
-                  } catch {
-                    setStatus("Sincronia indisponível neste formato");
-                  }
-                }}
-              >
-                {delta > 0 ? "+250 ms" : "−250 ms"}
-              </button>
-            ))}
-          </div>
-          <button onClick={() => setTrackMenu(false)}>Concluir</button>
+          <button
+            className="track-done"
+            onClick={() => {
+              setTrackMenu(false);
+              host.current
+                ?.querySelector<HTMLElement>("[aria-expanded]")
+                ?.focus();
+            }}
+          >
+            Concluir
+          </button>
           {(["AUDIO", "TEXT"] as const).map((type) => {
             const rows = tracks.filter((t) => t.type === type);
             return (
@@ -557,15 +569,60 @@ export function Player({
                       }}
                     >
                       {t.label}
-                      {t.codec ? (
-                        <small> · {t.codec.replace("audio/", "")}</small>
-                      ) : null}
                     </button>
                   ))}
                 </div>
               )
             );
           })}
+          {!!tracks.some((t) => t.type === "TEXT") && subtitlesEnabled && (
+            <div className="subtitle-sync">
+              <button
+                aria-expanded={syncOpen}
+                onClick={() => setSyncOpen((v) => !v)}
+              >
+                Ajustar tempo da legenda
+              </button>
+              {syncOpen && (
+                <div>
+                  {" "}
+                  <div className="actions">
+                    <p>
+                      Ajuste apenas se a legenda aparecer antes ou depois da
+                      fala. Cada passo equivale a um quarto de segundo.
+                    </p>
+                    <span>
+                      Deslocamento:{" "}
+                      {(subtitleDelay / 1000).toLocaleString("pt-BR")} s
+                    </span>
+                    {[-250, 250].map((delta) => (
+                      <button
+                        key={delta}
+                        onClick={() => {
+                          const value = Math.max(
+                            -5000,
+                            Math.min(5000, subtitleDelay + delta),
+                          );
+                          try {
+                            if (!adapter.current?.subtitleDelay) throw Error();
+                            adapter.current.subtitleDelay(value);
+                            setSubtitleDelay(value);
+                            remember({ subtitleDelay: value });
+                          } catch {
+                            setStatus("Sincronia indisponível neste formato");
+                          }
+                        }}
+                      >
+                        {delta > 0
+                          ? "Atrasar legenda · 0,25 s"
+                          : "Adiantar legenda · 0,25 s"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
       <div className="player-controls">
@@ -628,10 +685,16 @@ export function Player({
                   aria-expanded={trackMenu}
                   onClick={() => {
                     setTrackMenu((v) => !v);
+                    setSyncOpen(false);
                     requestAnimationFrame(() =>
-                      host.current
-                        ?.querySelector<HTMLElement>(".track-panel button")
-                        ?.focus(),
+                      (
+                        host.current?.querySelector<HTMLElement>(
+                          '.track-panel [aria-pressed="true"]',
+                        ) ||
+                        host.current?.querySelector<HTMLElement>(
+                          ".track-panel button",
+                        )
+                      )?.focus(),
                     );
                   }}
                 >

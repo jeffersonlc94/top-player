@@ -206,7 +206,11 @@ export function App() {
   );
   useEffect(() => {
     if (detail || exit)
-      document.querySelector<HTMLElement>('[role="dialog"] button')?.focus();
+      (
+        document.querySelector<HTMLElement>(
+          '[role="dialog"] [data-initial-focus]',
+        ) || document.querySelector<HTMLElement>('[role="dialog"] button')
+      )?.focus();
   }, [detail, exit]);
   const navigate = (name: string, tab = "Geral") => {
     if (playing && name !== "TV ao Vivo") stop();

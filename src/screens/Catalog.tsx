@@ -1,3 +1,4 @@
+import { useAutomaticMetadata } from "../services/automaticMetadata";
 import { TVSelect } from "../components/TVSelect";
 import { useStore } from "../app/store";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -181,6 +182,10 @@ export function Catalog({
   const effectivePage = Math.min(
     page,
     Math.max(0, Math.ceil(rows.length / 36) - 1),
+  );
+  useAutomaticMetadata(
+    rows.slice(effectivePage * 36, (effectivePage + 1) * 36),
+    !expanded,
   );
   return (
     <div
