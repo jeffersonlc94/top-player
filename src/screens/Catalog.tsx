@@ -1,3 +1,4 @@
+import { useWholeRows } from "../navigation/useWholeRows";
 import { prefetchImages } from "../cache/images";
 import { useAutomaticMetadata } from "../services/automaticMetadata";
 import { TVSelect } from "../components/TVSelect";
@@ -171,6 +172,7 @@ export function Catalog({
         ),
     [base, categoryIndex, category, search, sort, mode],
   );
+  useWholeRows(root, `${expanded}:${categoryPage}:${categories.length}`);
   const choose = (name: string, nextMode = "all") => {
     setCategory(name);
     setMode(nextMode);

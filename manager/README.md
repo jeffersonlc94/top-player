@@ -41,3 +41,7 @@ A versão também abre as abas das Configurações somente por OK, fecha primeir
 O cache de capas do PC e suas rotas foram removidos. Ao entrar em Séries ou Filmes, a TV consulta o catálogo de capas da própria fonte e antecipa a página atual e a próxima (até 72 itens), com duas transferências simultâneas. As capas são reduzidas a até 400 × 600 pixels, preservando proporção, salvas localmente sem expiração automática e reutilizadas ao voltar. O limite de 8 MB remove as menos usadas quando necessário. Não é preciso manter um computador ligado para carregar ou guardar capas. O FFprobe continua sendo uma opção independente de identificação de idiomas; ele não participa do carregamento das capas.
 
 Categorias iniciadas por 24H/24HS/24 HORAS/24/7 ou Canal/Canais passam a TV ao vivo, inclusive ao abrir o catálogo já salvo. A pesquisa e os comandos do catálogo ficam fixos no topo durante a navegação.
+
+## Layout 1.7.2
+
+Listas de categorias em Filmes, Séries e TV ao vivo passam a medir a altura disponível e rolar por linhas completas. A borda de foco fica dentro do botão para não ser recortada pelo painel. O foco por setas ou Tab revela o componente inteiro, incluindo os cartões horizontais da Home. “Continuar assistindo” recebe espaço para a seleção e títulos em até duas linhas; os detalhes recebem margem de rolagem nas ações inferiores.

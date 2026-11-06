@@ -32,6 +32,18 @@ export function nextFocus(
 }
 let enterDown = false;
 export function installRemote(back: () => void) {
+  let focusFrame = 0;
+  const reveal = (e: FocusEvent) => {
+    const el = e.target as HTMLElement;
+    if (!el?.matches('button,input,select,textarea,[tabindex="0"]')) return;
+    cancelAnimationFrame(focusFrame);
+    focusFrame = requestAnimationFrame(
+      () =>
+        el.isConnected &&
+        el.scrollIntoView({ block: "nearest", inline: "nearest" }),
+    );
+  };
+  document.addEventListener("focusin", reveal);
   const activate = (e: KeyboardEvent) => {
     if (e.key !== "Enter") return;
     const el = e.target as HTMLElement;
@@ -102,6 +114,8 @@ export function installRemote(back: () => void) {
       } catch {}
   } catch {}
   return () => {
+    cancelAnimationFrame(focusFrame);
+    document.removeEventListener("focusin", reveal);
     document.removeEventListener("keydown", handler);
     document.removeEventListener("keydown", activate, true);
     document.removeEventListener("keyup", release, true);

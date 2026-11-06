@@ -1,3 +1,4 @@
+import { useWholeRows } from "../navigation/useWholeRows";
 import { flushSync } from "react-dom";
 import { shortEpg } from "../epg/short";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -156,6 +157,7 @@ export function LiveTV({
       }
     });
   }, []);
+  useWholeRows(root, `${categoriesOpen}:${categoryPage}:${categories.length}`);
   const choose = (value: string) => {
     setCategory(value);
     setPage(0);

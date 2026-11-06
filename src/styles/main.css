@@ -2140,3 +2140,68 @@ input[type="checkbox"]:focus-visible {
 .catalog-screen .card {
   scroll-margin-top: var(--catalog-header-height, 9rem);
 }
+
+/* Focus rings stay inside scroll windows rather than being clipped by them. */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline-offset: -5px;
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.category-scroll,
+.live-categories .live-scroll {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  scroll-padding: 8px;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior: contain;
+}
+.catalog-categories .category-scroll > button,
+.live-categories .live-scroll > button {
+  height: var(--list-row-height, auto);
+  min-height: 3.4rem;
+  flex: 0 0 auto;
+  margin: 0;
+  scroll-snap-align: start;
+  scroll-margin: 0;
+}
+.catalog-categories > button,
+.live-categories > button,
+.catalog-categories > h2,
+.live-categories > h1 {
+  flex-shrink: 0;
+}
+.horizontal-cards {
+  padding: 0.6rem 0.6rem 1rem;
+  scroll-padding: 0.6rem;
+  align-items: stretch;
+}
+.horizontal-cards .card {
+  padding: 0.3rem;
+  scroll-margin-block: 1rem;
+}
+.horizontal-cards .card strong,
+.horizontal-cards .card small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-height: 2.8em;
+}
+.details-body {
+  padding: 0.6rem 0.6rem 1rem;
+  scroll-padding: 1rem;
+}
+.series-details .details-body {
+  padding: 0.6rem 0.6rem 1rem;
+}
+.details-body button,
+.modal button {
+  scroll-margin: 0.6rem;
+}

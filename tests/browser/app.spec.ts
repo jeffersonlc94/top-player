@@ -1329,3 +1329,99 @@ test("Séries antecipa capas na própria TV e mantém pesquisa fixa ao descer", 
   expect(images).toBe(count);
   expect(pcRequests).toBe(0);
 });
+
+test("categorias e foco ficam inteiros em Filmes, Séries e TV ao vivo", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "edges",
+      name: "Fonte",
+      type: "direct",
+      kind: "movie",
+      url: "https://media.example/test.mp4",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+      updated: Date.now(),
+    });
+    await db.media.bulkPut(
+      ["movie", "series", "live"].flatMap((kind) =>
+        Array.from({ length: 22 }, (_, i) => ({
+          id: kind + i,
+          sourceId: "edges",
+          externalId: String(i),
+          title: "Título comprido de demonstração " + i,
+          kind,
+          category: "Categoria " + String(i).padStart(2, "0"),
+          url: "https://media.example/test.mp4",
+          added: i,
+          position: kind === "movie" ? 1000 : undefined,
+          lastWatched: i,
+        })),
+      ),
+    );
+    await useStore.getState().load();
+  });
+  for (const [name, selector] of [
+    ["▣ Filmes", ".category-scroll"],
+    ["▤ Séries", ".category-scroll"],
+    ["◉ TV ao Vivo", ".live-categories .live-scroll"],
+  ]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    const list = page.locator(selector);
+    await expect(list).toBeVisible();
+    await list.locator("button").nth(13).focus();
+    await page.waitForTimeout(250);
+    const clipping = await list.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [...el.querySelectorAll("button")]
+        .filter((b) => {
+          const x = b.getBoundingClientRect();
+          return (
+            x.bottom > r.top + 8.5 &&
+            x.top < r.bottom - 8.5 &&
+            (x.top < r.top + 7.5 || x.bottom > r.bottom - 7.5)
+          );
+        })
+        .map((b) => b.textContent);
+    });
+    expect(clipping).toEqual([]);
+    const visibleCount = await list.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [...el.querySelectorAll("button")].filter((b) => {
+        const x = b.getBoundingClientRect();
+        return x.top >= r.top && x.bottom <= r.bottom;
+      }).length;
+    });
+    expect(visibleCount).toBeGreaterThanOrEqual(3);
+    const focus = await list
+      .locator("button")
+      .nth(13)
+      .evaluate((el) => getComputedStyle(el).outlineOffset);
+    expect(parseFloat(focus)).toBeLessThanOrEqual(0);
+  }
+  await page.getByRole("button", { name: "⌂ Início", exact: true }).click();
+  const row = page.locator(".home-row").filter({
+    has: page.getByRole("heading", {
+      name: "Continuar assistindo",
+      exact: true,
+    }),
+  });
+  const card = row.locator(".card").last();
+  await card.focus();
+  await page.waitForTimeout(150);
+  const bounds = await card.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.y).toBeGreaterThanOrEqual(0);
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(1080);
+  expect(
+    await card
+      .locator("strong")
+      .evaluate((el) => getComputedStyle(el).whiteSpace),
+  ).toBe("normal");
+});
