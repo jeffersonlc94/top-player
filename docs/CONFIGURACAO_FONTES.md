@@ -13,3 +13,11 @@ XMLTV pode ser configurado por fonte. Associação automática usa tvg-id; em de
 Listas grandes são processadas com pausas de execução e exibidas em páginas. Trocas de favoritos e progresso permanecem após reimportar IDs iguais. Remover e recriar uma fonte gera novos IDs; editar a fonte preserva a identidade.
 
 Credenciais são mantidas no IndexedDB local sem criptografia própria. Não exporte o banco e não compartilhe URLs de reprodução que contenham dados de acesso. Não há cadastro de fontes externas incluído.
+
+## Cadastro local assistido
+
+Uma compilação de uso pessoal pode receber uma fonte M3U por um endereço temporário definido em `VITE_SETUP_URL`. Sem essa variável, o recurso fica inativo. O aplicativo valida a configuração, persiste a fonte no IndexedDB e não a inclui no código-fonte. O comprovante de recebimento contém somente estado e contagens, nunca a configuração ou suas credenciais.
+
+O envio deve usar um serviço temporário restrito à TV autorizada, com endereço aleatório e expiração. Após confirmar o cadastro, o serviço deve descartar a configuração e encerrar. O aplicativo marca cada envio aplicado para não repetir o cadastro em reinicializações. Uma conexão HTTP na rede local não oferece criptografia; use somente em rede confiável e com consentimento do proprietário.
+
+Credenciais de fontes, certificados e pacotes pessoais devem permanecer fora do repositório, mesmo quando ele for privado.

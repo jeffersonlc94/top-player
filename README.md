@@ -39,7 +39,7 @@ O último comando exige Tizen CLI no PATH e certificado Samsung previamente conf
 ## Validação executada
 
 - TypeScript e build Vite: aprovados.
-- 19 testes Vitest: aprovados; parsers, normalização, XMLTV/fuso/associação, persistência, foco, backoff, mock e ciclo AVPlay simulado, URLs, autenticação e bloqueio de destinos, LRU de imagens e integração HTTP real da saúde/autenticação do gateway.
+- 22 testes Vitest: aprovados; parsers, normalização, XMLTV/fuso/associação, persistência, foco, backoff, mock e ciclo AVPlay simulado, URLs, autenticação e bloqueio de destinos, LRU de imagens e integração HTTP real da saúde/autenticação do gateway e recebimento único de configuração local.
 - 3 testes Playwright Chromium: aprovados; cadastro de fonte direta, favorito após recarregar, navegação/saída, teclado virtual, importação M3U/XMLTV, grade EPG e agrupamento de séries.
 - Captura de tela em `docs/screenshots/inicio.png`, inspecionada visualmente em 1920 px.
 - Auditoria npm sem vulnerabilidades conhecidas no momento da execução.
@@ -59,5 +59,6 @@ Esta entrega é uma implementação inicial funcional, **não uma versão com to
 - Não há download de vídeos, VPN de sistema Tizen, DRM bypass ou promessa de eliminar travamentos.
 
 Detalhes: [instalação](docs/INSTALACAO_TIZEN.md), [fontes](docs/CONFIGURACAO_FONTES.md), [controle](docs/CONTROLE_REMOTO.md), [gateway](docs/VPN_GATEWAY.md), [diagnóstico](docs/TROUBLESHOOTING.md).
+
 
 

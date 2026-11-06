@@ -1,3 +1,7 @@
+import {
+  receiveProvisioning,
+  provisioningReceipt,
+} from "../services/provisioning";
 import { PosterImage } from "../components/PosterImage";
 import { Guide } from "../components/Guide";
 import { Keyboard } from "../components/Keyboard";
@@ -47,10 +51,24 @@ export function App() {
   const previous = useRef<HTMLElement | null>(null),
     previousChannel = useRef<Media | null>(null);
   useEffect(() => {
-    void load().then(() => {
-      const s = useStore.getState().settings;
-      if (s.restoreSection) setSection(s.lastSection);
-    });
+    void (async () => {
+      const provisioned = await receiveProvisioning();
+      await load();
+      const savedSettings = useStore.getState().settings;
+      if (savedSettings.restoreSection) setSection(savedSettings.lastSection);
+      if (provisioned) {
+        await refresh(provisioned);
+        const state = useStore.getState();
+        await provisioningReceipt(import.meta.env.VITE_SETUP_URL, {
+          phase: "imported",
+          items: state.items.filter((m) => m.sourceId === provisioned.id)
+            .length,
+          programmes: state.epg.filter((p) => p.sourceId === provisioned.id)
+            .length,
+          result: state.message.startsWith("Falha") ? "source-error" : "ok",
+        });
+      }
+    })();
   }, []);
   useEffect(() => {
     const t = setTimeout(() => setSearch(query), 250);
