@@ -120,3 +120,5 @@ Dispositivo usa duas colunas com QR menor, identificador com quebra de linha e D
 Séries mantêm o cabeçalho e a capa fixos enquanto temporadas/episódios rolam em uma área própria. A capa deixa de esticar para acompanhar a altura do texto. O destaque da Home mantém o mesmo filme durante a chegada dos metadados, evitando que a atualização da sinopse troque o título. Consultas sem sinopse podem ser tentadas novamente. Ícone atualizado em PNG e fonte SVG própria.
 
 Validação automatizada: 48 testes de lógica e 13 de navegador.
+
+O monitor de conexão com o painel inicia em paralelo à leitura do catálogo. Durante importação/carregamento, envia apenas o estado de conexão, sem aplicar alterações de fontes.

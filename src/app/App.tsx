@@ -133,9 +133,7 @@ export function App() {
       }
     })();
   }, []);
-  useEffect(() => {
-    if (loaded) return startManagement();
-  }, [loaded]);
+  useEffect(() => startManagement(), []);
   useEffect(() => {
     document.documentElement.style.setProperty("--accent", settings.accent);
     document.documentElement.dataset.theme = settings.theme;
