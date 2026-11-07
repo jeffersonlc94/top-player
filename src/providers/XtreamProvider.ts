@@ -1,3 +1,5 @@
+import { categoryKey, CLASSIFICATION_VERSION } from "../models/catalog";
+import { importReport } from "./diagnostics";
 import { timeSlice } from "../performance/tasks";
 import type { ImportOptions } from "./importing";
 import type { Source, Media } from "../models";
@@ -8,7 +10,14 @@ export async function xtream(
   extra: Record<string, string> = {},
   signal?: AbortSignal,
 ) {
-  const url = new URL("player_api.php", source.url.replace(/\/?$/, "/"));
+  const base = new URL(source.url);
+  base.pathname = base.pathname.replace(
+    /(?:player_api\.php|get\.php)?\/?$/i,
+    "/",
+  );
+  base.search = "";
+  base.hash = "";
+  const url = new URL("player_api.php", base);
   url.search = new URLSearchParams({
     username: source.username || "",
     password: source.password || "",
@@ -20,84 +29,116 @@ export async function xtream(
 export async function importXtream(s: Source, options: ImportOptions = {}) {
   const cooperate = timeSlice();
   const auth = await xtream(s, "", {}, options.signal);
-  if (!auth.user_info?.auth) throw Error("Problema de autorização");
+  if (![1, "1", true].includes(auth.user_info?.auth))
+    throw Error("Problema de autorização");
   const items: Media[] = [];
-  let supported = 0;
+  s.categories = [];
+  let input = 0,
+    invalid = 0,
+    duplicates = 0;
+  const seen = new Set<string>(),
+    warnings: string[] = [];
   for (const [kind, action, cat] of [
     ["live", "get_live_streams", "get_live_categories"],
     ["movie", "get_vod_streams", "get_vod_categories"],
     ["series", "get_series", "get_series_categories"],
   ] as const) {
-    try {
-      options.signal?.throwIfAborted();
-      const categories = await xtream(s, cat, {}, options.signal).catch(
-        () => [],
-      );
-      options.onCategories?.(
-        kind,
-        Array.isArray(categories)
-          ? categories.map((c: any) => String(c.category_name))
-          : [],
-      );
-      const rows = await xtream(s, action, {}, options.signal);
-      if (!Array.isArray(rows)) continue;
-      supported++;
-      let batch: Media[] = [];
-      const names = new Map(
-        (Array.isArray(categories) ? categories : []).map((c: any) => [
-          String(c.category_id),
-          String(c.category_name),
-        ]),
-      );
-      for (const r of rows) {
-        options.signal?.throwIfAborted();
-        await cooperate();
-        const externalId = String(r.stream_id ?? r.series_id);
-        const direct = r.direct_source || r.stream_url;
-        items.push({
-          id: s.id + ":" + kind + ":" + externalId,
-          sourceId: s.id,
-          externalId,
-          title: typeof r.name === "string" ? r.name : "Sem título",
-          kind,
-          category: names.get(String(r.category_id)) || "Sem categoria",
-          image: r.stream_icon || r.cover,
-          description: typeof r.plot === "string" ? r.plot : undefined,
-          year: r.year ? String(r.year) : undefined,
-          added: Date.now(),
-          tvgId:
-            typeof r.epg_channel_id === "string" ? r.epg_channel_id : undefined,
-          url: direct
-            ? validUrl(direct, s.allowHttp).href
-            : kind === "series"
-              ? undefined
-              : xtreamStreamUrl(
-                  s,
-                  kind,
-                  externalId,
-                  kind === "live"
-                    ? auth.user_info?.allowed_output_formats?.includes("ts")
-                      ? "ts"
-                      : auth.user_info?.allowed_output_formats?.includes("m3u8")
-                        ? "m3u8"
-                        : undefined
-                    : r.container_extension,
-                ),
-        });
-        batch.push(items[items.length - 1]);
-        if (batch.length >= 1000) {
-          options.onBatch?.(batch);
-          batch = [];
-        }
+    options.signal?.throwIfAborted();
+    // An unavailable endpoint must never silently replace a complete saved catalogue with a partial one.
+    const categories = await xtream(s, cat, {}, options.signal);
+    if (!Array.isArray(categories))
+      throw Error("Categorias incompatíveis: " + kind);
+    const names = new Map<string, string>();
+    for (const c of categories) {
+      if (c.category_id == null || typeof c.category_name !== "string") {
+        warnings.push("invalid-category:" + kind);
+        continue;
       }
-      options.onBatch?.(batch);
-    } catch {
-      options.signal?.throwIfAborted();
-      /* capability unavailable */
+      const id = String(c.category_id),
+        name = c.category_name.normalize("NFC").trim() || "Sem categoria";
+      if (names.has(id) && names.get(id) !== name)
+        throw Error("Identificador de categoria ambíguo: " + kind);
+      names.set(id, name);
+      s.categories.push({ id, name, kind, key: categoryKey(s.id, kind, id) });
     }
+    options.onCategories?.(kind, [...new Set(names.values())]);
+    const rows = await xtream(s, action, {}, options.signal);
+    if (!Array.isArray(rows)) throw Error("Catálogo incompatível: " + kind);
+    let batch: Media[] = [];
+    for (const r of rows) {
+      options.signal?.throwIfAborted();
+      await cooperate();
+      input++;
+      const rawId = kind === "series" ? r.series_id : r.stream_id;
+      if (rawId == null || !String(rawId).trim()) {
+        invalid++;
+        continue;
+      }
+      const externalId = String(rawId),
+        id = s.id + ":" + kind + ":" + externalId;
+      if (seen.has(id)) {
+        duplicates++;
+        continue;
+      }
+      seen.add(id);
+      const categoryId =
+        r.category_id == null ? undefined : String(r.category_id);
+      if (categoryId && !names.has(categoryId))
+        warnings.push("missing-category:" + kind);
+      const direct = r.direct_source || r.stream_url;
+      let url: string | undefined;
+      try {
+        url = direct
+          ? validUrl(direct, s.allowHttp).href
+          : kind === "series"
+            ? undefined
+            : xtreamStreamUrl(
+                s,
+                kind,
+                externalId,
+                kind === "live"
+                  ? auth.user_info?.allowed_output_formats?.includes("ts")
+                    ? "ts"
+                    : auth.user_info?.allowed_output_formats?.includes("m3u8")
+                      ? "m3u8"
+                      : undefined
+                  : r.container_extension,
+              );
+      } catch {
+        warnings.push("invalid-stream-url:" + kind);
+      }
+      const item: Media = {
+        id,
+        sourceId: s.id,
+        externalId,
+        title: typeof r.name === "string" ? r.name : "Sem título",
+        kind,
+        category: names.get(categoryId || "") || "Sem categoria",
+        categoryId,
+        categoryKey: categoryKey(s.id, kind, categoryId || "uncategorized"),
+        classification: "xtream-endpoint",
+        classificationVersion: CLASSIFICATION_VERSION,
+        ...(kind === "series" ? { seriesId: id } : {}),
+        image: r.stream_icon || r.cover,
+        description: typeof r.plot === "string" ? r.plot : undefined,
+        year: r.year ? String(r.year) : undefined,
+        added: Date.now(),
+        tvgId:
+          typeof r.epg_channel_id === "string" ? r.epg_channel_id : undefined,
+        url,
+      };
+      items.push(item);
+      batch.push(item);
+      if (batch.length >= 1000) {
+        options.onBatch?.(batch);
+        batch = [];
+      }
+    }
+    options.onBatch?.(batch);
   }
-  if (!supported)
-    throw Error("Servidor sem operações de catálogo compatíveis.");
+  s.importReport = importReport(s, items, input, invalid, duplicates, [
+    ...new Set(warnings),
+  ]);
   return items;
 }
 export async function episodes(s: Source, m: Media) {
@@ -107,7 +148,12 @@ export async function episodes(s: Source, m: Media) {
     for (const r of rows as any[]) {
       const direct = r.direct_source || r.stream_url;
       items.push({
-        id: s.id + ":episode:" + r.id,
+        id: s.id + ":series:" + m.externalId + ":episode:" + r.id,
+        seriesId: m.seriesId || m.id,
+        categoryId: m.categoryId,
+        categoryKey: m.categoryKey,
+        classification: "xtream-endpoint",
+        classificationVersion: CLASSIFICATION_VERSION,
         sourceId: s.id,
         externalId: String(r.id),
         title:

@@ -37,7 +37,10 @@ export function Details({
         .filter(
           (m) =>
             m.sourceId === latest.sourceId &&
-            m.series === (latest.series || latest.title) &&
+            (m.seriesId
+              ? m.seriesId === (latest.seriesId || latest.id)
+              : m.series === (latest.series || latest.title) &&
+                m.category === latest.category) &&
             m.episode,
         )
         .sort(
@@ -45,7 +48,14 @@ export function Details({
             (a.season || 0) - (b.season || 0) ||
             (a.episode || 0) - (b.episode || 0),
         ),
-    [items, latest.title, latest.series],
+    [
+      items,
+      latest.title,
+      latest.series,
+      latest.seriesId,
+      latest.id,
+      latest.category,
+    ],
   );
   const source = sources.find((s) => s.id === latest.sourceId);
   useEffect(() => {
@@ -53,6 +63,7 @@ export function Details({
       !source ||
       !supportsMetadata(source) ||
       latest.kind === "live" ||
+      latest.kind === "unknown" ||
       (latest.metadataSource === "provider" &&
         Date.now() - (latest.metadataChecked || 0) < 3600000)
     )
@@ -181,7 +192,9 @@ export function Details({
                   ? "FILME"
                   : latest.kind === "series"
                     ? "SÉRIE"
-                    : "TV AO VIVO"}{" "}
+                    : latest.kind === "live"
+                      ? "TV AO VIVO"
+                      : "NÃO IDENTIFICADO"}{" "}
                 · {latest.category}
               </span>
               <h1>{latest.title}</h1>

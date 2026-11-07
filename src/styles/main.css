@@ -2460,3 +2460,21 @@ a:focus-visible {
 .guide-fallback {
   padding: 1rem;
 }
+
+.import-diagnostic table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.9rem;
+}
+.import-diagnostic th,
+.import-diagnostic td {
+  padding: 0.45rem 0.8rem;
+  text-align: left;
+  border-bottom: 1px solid #ffffff20;
+}
+.import-diagnostic th:not(:first-child),
+.import-diagnostic td:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -151,17 +151,23 @@ export function App() {
   }, [settings.accent, settings.theme, settingsReady]);
   useEffect(() => {
     navRef.current?.querySelector<HTMLElement>("button")?.focus();
+    const attempts = new Map<string, number>();
     const t = setInterval(() => {
       const state = useStore.getState();
-      if (document.hidden || state.busy) return;
+      if (document.hidden || state.busy || state.catalogLoading) return;
       const source = state.sources.find(
         (s) =>
           s.enabled &&
-          s.interval > 0 &&
-          Date.now() - (s.updated || 0) > s.interval * 3600000,
+          ((s.type !== "direct" &&
+            s.classificationVersion !== 2 &&
+            Date.now() - (attempts.get(s.id) || 0) > 300000) ||
+            (s.interval > 0 &&
+              Date.now() - (s.updated || 0) > s.interval * 3600000)),
       );
-      if (source) void state.refresh(source);
-      else {
+      if (source) {
+        attempts.set(source.id, Date.now());
+        void state.refresh(source);
+      } else {
         const epgSource = state.sources.find(
           (s) =>
             s.enabled &&
@@ -259,7 +265,10 @@ export function App() {
       .filter(
         (m) =>
           m.sourceId === playing.item.sourceId &&
-          m.series === playing.item.series &&
+          (m.seriesId && playing.item.seriesId
+            ? m.seriesId === playing.item.seriesId
+            : m.series === playing.item.series &&
+              m.category === playing.item.category) &&
           m.episode &&
           m.url,
       )

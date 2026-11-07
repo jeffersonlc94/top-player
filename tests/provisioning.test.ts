@@ -69,3 +69,22 @@ it("não altera o banco quando a origem falha", async () => {
   ).toBeUndefined();
   expect(await db.sources.count()).toBe(0);
 });
+
+it("configuração inicial não sobrescreve fonte e diagnóstico existentes ao atualizar o aplicativo", async () => {
+  const saved = {
+    ...validateProvisionedSource(source),
+    classificationVersion: 2,
+    updated: 123,
+    categories: [
+      { id: "7", key: "scoped", kind: "live" as const, name: "Notícias" },
+    ],
+  };
+  await db.sources.put(saved);
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  expect(
+    await receiveProvisioning("http://192.168.1.20:8789/new/config"),
+  ).toBeUndefined();
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(await db.sources.get(saved.id)).toEqual(saved);
+});

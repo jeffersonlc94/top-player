@@ -29,7 +29,9 @@ export const MediaCard = memo(function MediaCard({
             ? "AO VIVO"
             : item.kind === "movie"
               ? "FILME"
-              : "SÉRIE"}
+              : item.kind === "series"
+                ? "SÉRIE"
+                : "NÃO IDENTIFICADO"}
         </span>
         {!!item.position && !!item.duration && (
           <progress max={item.duration} value={item.position} />

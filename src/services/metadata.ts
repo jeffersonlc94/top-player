@@ -57,7 +57,12 @@ export function supportsMetadata(source: Source) {
   }
 }
 export async function sourceMetadata(source: Source, item: Media) {
-  if (!supportsMetadata(source) || item.kind === "live") return {};
+  if (
+    !supportsMetadata(source) ||
+    item.kind === "live" ||
+    item.kind === "unknown"
+  )
+    return {};
   const bridge =
     source.type === "xtream"
       ? source

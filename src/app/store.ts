@@ -9,6 +9,8 @@ import {
   type Settings,
   type Programme,
 } from "../models";
+import { CLASSIFICATION_VERSION } from "../models/catalog";
+import { contentCounts } from "../providers/diagnostics";
 import { importSource } from "../providers";
 interface State {
   categoryHints: { sourceId: string; kind: Media["kind"]; name: string }[];
@@ -100,6 +102,13 @@ export const useStore = create<State>((set, get) => ({
     } catch {}
     set({
       sources,
+      categoryHints: sources.flatMap((s) =>
+        (s.categories || []).map((c) => ({
+          sourceId: s.id,
+          kind: c.kind,
+          name: c.name,
+        })),
+      ),
       epg,
       settings: merged,
       settingsReady: true,
@@ -118,9 +127,21 @@ export const useStore = create<State>((set, get) => ({
     if (get().busy || get().catalogLoading) return;
     importController = new AbortController();
     const signal = importController.signal;
-    const before = get().items;
+    let before = get().items;
     const preview = before.every((m) => m.sourceId !== s.id);
+    const memoryBounded = !preview && before.length > 30000;
+    if (memoryBounded) {
+      before = before.filter((m) => m.sourceId !== s.id);
+      set({
+        items: before,
+        busy: true,
+        message: "Preparando atualização do catálogo…",
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    const candidate = { ...s };
     let provisional: Media[] = [];
+    let imported: Media[] = [];
     let lastBatch = 0;
     set({
       busy: true,
@@ -130,13 +151,16 @@ export const useStore = create<State>((set, get) => ({
         : get().sources.concat(s),
     });
     try {
-      const items = await importSource(s, {
+      const items = await importSource(candidate, {
         signal,
         onBatch: (batch) => {
-          if (!preview) return;
+          if (!preview && !memoryBounded) return;
           provisional.push(...batch);
           if (performance.now() - lastBatch > 750) {
-            set({ items: before.concat(provisional) });
+            set({
+              items: before.concat(provisional),
+              message: `Recebendo catálogo: ${provisional.length.toLocaleString("pt-BR")} registros`,
+            });
             lastBatch = performance.now();
           }
         },
@@ -150,8 +174,12 @@ export const useStore = create<State>((set, get) => ({
             message: `Carregando ${kind === "live" ? "canais" : kind === "movie" ? "filmes" : "séries"}: ${names.length} categorias`,
           }),
       });
+      imported = items;
       signal.throwIfAborted();
+      provisional.length = 0;
       const total = items.length;
+      candidate.catalogRevision = Date.now();
+      for (const m of items) m.catalogRevision = candidate.catalogRevision;
       await replaceCatalog(
         s.id,
         items,
@@ -162,17 +190,49 @@ export const useStore = create<State>((set, get) => ({
         signal,
       );
       items.length = 0;
-      await db.sources.put({ ...s, updated: Date.now() });
+      await db.sources.put({
+        ...candidate,
+        classificationVersion: CLASSIFICATION_VERSION,
+        updated: Date.now(),
+      });
       set({ message: "Organizando cache do catálogo…" });
       await trimCache(get().settings.cacheMB);
+      if (memoryBounded || preview) set({ items: before });
       await get().load();
+      if (candidate.importReport) {
+        candidate.importReport.stored = contentCounts(
+          get().items.filter(
+            (m) =>
+              m.sourceId === s.id &&
+              m.catalogRevision === candidate.catalogRevision,
+          ),
+        );
+        candidate.importReport.checkedAt = Date.now();
+        if (
+          JSON.stringify(candidate.importReport.counts) !==
+          JSON.stringify(candidate.importReport.stored)
+        )
+          candidate.importReport.warnings.push("stored-count-mismatch");
+        await db.sources.update(s.id, { importReport: candidate.importReport });
+        console.info("[TOP PLAYER] import", {
+          protocol: s.type,
+          input: candidate.importReport.input,
+          counts: candidate.importReport.counts,
+          stored: candidate.importReport.stored,
+          categories: candidate.importReport.categories,
+          invalid: candidate.importReport.invalid,
+          duplicates: candidate.importReport.duplicates,
+          warnings: candidate.importReport.warnings,
+        });
+        set({ sources: await db.sources.toArray() });
+      }
       let epgWarning = false;
-      if (s.epg) {
+      if (candidate.epg) {
         set({
           message: `${total.toLocaleString("pt-BR")} itens importados. Atualizando EPG…`,
         });
         try {
-          await importEpg(s);
+          await importEpg(candidate);
           set({ epg: await db.epg.limit(4000).toArray() });
         } catch {
           epgWarning = true;
@@ -181,18 +241,40 @@ export const useStore = create<State>((set, get) => ({
       set({
         message: `${total} itens importados${epgWarning ? " · EPG indisponível; catálogo preservado" : ""}`,
       });
-    } catch {
-      if (preview) set({ items: before });
+    } catch (error) {
+      const errorName = error instanceof Error ? error.name : "ImportError";
+      const storageFull = String((error as any)?.message || "").includes(
+        "QuotaExceededError",
+      );
+      imported.length = 0;
+      provisional.length = 0;
+      if (memoryBounded) set({ items: before });
+      console.warn("[TOP PLAYER] import failed", {
+        errorType: errorName,
+        storageFull,
+        protocol: s.type,
+        cancelled: signal.aborted,
+      });
+      if (memoryBounded) await get().load();
+      else if (preview) set({ items: before });
       set({
         message: signal.aborted
           ? "Importação cancelada; catálogo anterior preservado"
-          : "Falha na fonte. Verifique URL, autorização, formato e acesso de rede/CORS.",
+          : storageFull
+            ? "Armazenamento insuficiente. Catálogo anterior preservado."
+            : `Falha na importação (${errorName}). Catálogo anterior preservado.`,
       });
     } finally {
       importController = undefined;
       set({
         busy: false,
-        categoryHints: get().categoryHints.filter((h) => h.sourceId !== s.id),
+        categoryHints: get().sources.flatMap((source) =>
+          (source.categories || []).map((c) => ({
+            sourceId: source.id,
+            kind: c.kind,
+            name: c.name,
+          })),
+        ),
       });
     }
   },

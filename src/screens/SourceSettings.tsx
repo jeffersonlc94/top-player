@@ -21,7 +21,9 @@ export function SourceSettings() {
     useStore();
   const [form, setForm] = useState<Source | null>(null),
     [message, setMessage] = useState(""),
-    [size, setSize] = useState("");
+    [size, setSize] = useState(""),
+    [reportId, setReportId] = useState("");
+  const report = sources.find((s) => s.id === reportId)?.importReport;
   const field = (key: keyof Source, value: unknown) =>
     setForm((f) => (f ? { ...f, [key]: value } : f));
   const run = async (task: () => Promise<unknown>, reload = true) => {
@@ -61,6 +63,11 @@ export function SourceSettings() {
               </p>
             </div>
             <button onClick={() => setForm(s)}>Editar</button>
+            {s.importReport && (
+              <button onClick={() => setReportId(s.id)}>
+                Diagnóstico da importação
+              </button>
+            )}
             <button disabled={busy} onClick={() => refresh(s)}>
               Atualizar
             </button>
@@ -246,6 +253,89 @@ export function SourceSettings() {
             </div>
           </form>
         </section>
+      )}
+      {report && (
+        <div
+          className="modal-backdrop"
+          onKeyDown={(e) => {
+            if (e.key === "Escape" || e.keyCode === 10009) {
+              e.preventDefault();
+              e.stopPropagation();
+              setReportId("");
+            }
+          }}
+        >
+          <article
+            className="modal import-diagnostic"
+            role="dialog"
+            aria-label="Diagnóstico da importação"
+          >
+            <button autoFocus onClick={() => setReportId("")}>
+              Voltar às fontes
+            </button>
+            <h2>Diagnóstico da importação</h2>
+            <p>
+              Fonte {report.protocol.toUpperCase()} ·{" "}
+              {report.input.toLocaleString("pt-BR")} entradas recebidas
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Conteúdo</th>
+                  <th>Importados</th>
+                  <th>Salvos</th>
+                  <th>Categorias</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(
+                  ["live", "movie", "series", "episodes", "unknown"] as const
+                ).map((kind) => (
+                  <tr key={kind}>
+                    <td>
+                      {
+                        {
+                          live: "TV ao Vivo",
+                          movie: "Filmes",
+                          series: "Séries",
+                          episodes: "Episódios",
+                          unknown: "Não identificados",
+                        }[kind]
+                      }
+                    </td>
+                    <td>{report.counts[kind].toLocaleString("pt-BR")}</td>
+                    <td>
+                      {report.stored?.[kind]?.toLocaleString("pt-BR") ?? "—"}
+                    </td>
+                    <td>
+                      {kind === "episodes"
+                        ? "—"
+                        : report.categories[kind].toLocaleString("pt-BR")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p>
+              {report.invalid} entradas inválidas · {report.duplicates} entradas
+              repetidas
+            </p>
+            {!!report.counts.unknown && (
+              <p>
+                Conteúdos sem evidência suficiente ficam em Pesquisar → Não
+                identificados, preservados sem misturar as três seções.
+              </p>
+            )}
+            {report.unknown.map((m, i) => (
+              <p key={i}>
+                {m.title} · {m.reason}
+              </p>
+            ))}
+            {!!report.warnings.length && (
+              <p>Ocorrências: {report.warnings.join(", ")}</p>
+            )}
+          </article>
+        </div>
       )}
       <p role="status">{message}</p>
     </>

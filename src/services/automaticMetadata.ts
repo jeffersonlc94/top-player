@@ -19,6 +19,7 @@ export function useAutomaticMetadata(items: Media[], enabled = true) {
             const source = current.sources.find((s) => s.id === item.sourceId);
             if (
               item.kind === "live" ||
+              item.kind === "unknown" ||
               !source ||
               !supportsMetadata(source) ||
               pending.has(item.id) ||

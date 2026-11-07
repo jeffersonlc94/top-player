@@ -76,3 +76,96 @@ it("atualiza somente EPG sem baixar novamente o catálogo", async () => {
   expect(useStore.getState().epg[0]?.title).toBe("Guia atualizado");
   expect(useStore.getState().message).toContain("1 programas");
 });
+
+it("atualização grande libera a cópia em memória e recupera o catálogo salvo quando a fonte falha", async () => {
+  const { replaceCatalog } = await import("../src/database/db");
+  const source: Source = {
+    id: "bounded",
+    name: "Teste grande",
+    type: "m3u",
+    url: "https://media.example/list",
+    kind: "live",
+    enabled: true,
+    allowHttp: false,
+    interval: 0,
+  };
+  const items = Array.from({ length: 30001 }, (_, i) => ({
+    id: "bounded:" + i,
+    sourceId: source.id,
+    externalId: String(i),
+    title: "Item " + i,
+    kind: "movie" as const,
+    category: "Teste",
+    added: 0,
+  }));
+  await db.sources.put(source);
+  await replaceCatalog(source.id, items);
+  useStore.setState({
+    items,
+    sources: [source],
+    busy: false,
+    catalogLoading: false,
+    settings: defaults,
+  });
+  vi.mocked(importSource).mockImplementationOnce(async () => {
+    expect(useStore.getState().items).toHaveLength(0);
+    expect(useStore.getState().busy).toBe(true);
+    throw Error("network");
+  });
+  await useStore.getState().refresh(source);
+  expect(
+    useStore.getState().items.filter((m) => m.sourceId === source.id),
+  ).toHaveLength(30001);
+  expect(useStore.getState().busy).toBe(false);
+});
+
+it("falha na gravação grande libera a importação e recupera os registros anteriores", async () => {
+  const { replaceCatalog } = await import("../src/database/db");
+  const source: Source = {
+    id: "writefail",
+    name: "Teste de gravação",
+    type: "m3u",
+    url: "https://media.example/list",
+    kind: "live",
+    enabled: true,
+    allowHttp: false,
+    interval: 0,
+  };
+  const old = Array.from({ length: 30001 }, (_, i) => ({
+    id: "writefail:" + i,
+    sourceId: source.id,
+    externalId: String(i),
+    title: "Anterior " + i,
+    kind: "movie" as const,
+    category: "Teste",
+    added: 0,
+  }));
+  await db.sources.put(source);
+  await replaceCatalog(source.id, old);
+  const incoming = old.map((m) => ({ ...m, title: "Novo " + m.externalId }));
+  useStore.setState({
+    items: old,
+    sources: [source],
+    busy: false,
+    catalogLoading: false,
+    settings: defaults,
+  });
+  vi.mocked(importSource).mockResolvedValueOnce(incoming);
+  const write = vi
+    .spyOn(db.catalog, "bulkPut")
+    .mockRejectedValueOnce(Error("QuotaExceededError"));
+  try {
+    await useStore.getState().refresh(source);
+  } finally {
+    write.mockRestore();
+  }
+  expect(incoming).toHaveLength(0);
+  expect(
+    useStore.getState().items.filter((m) => m.sourceId === source.id),
+  ).toHaveLength(30001);
+  expect(
+    useStore.getState().items.find((m) => m.id === "writefail:42")?.title,
+  ).toBe("Anterior 42");
+  expect(useStore.getState().message).toContain("Armazenamento insuficiente");
+  expect(useStore.getState().busy).toBe(false);
+});

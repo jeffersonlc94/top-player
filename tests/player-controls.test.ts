@@ -126,6 +126,7 @@ test("retângulo AVPlay fica dentro da tela e falha nativa não interrompe a int
       live: true,
       onStatus() {},
       onEnd() {},
+      onError() {},
     });
     p.setRect({ x: -10, y: -1003, width: 2500, height: 2000 });
     expect(setDisplayRect).toHaveBeenLastCalledWith(0, 0, 1920, 1080);

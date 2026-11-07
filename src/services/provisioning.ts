@@ -59,6 +59,10 @@ export async function receiveProvisioning(
   if (!endpoint || localStorage.getItem("top-player:provisioned") === endpoint)
     return;
   try {
+    if (await db.sources.count()) {
+      localStorage.setItem("top-player:provisioned", endpoint);
+      return;
+    }
     const response = await fetch(endpoint, {
       cache: "no-store",
       credentials: "omit",

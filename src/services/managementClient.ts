@@ -70,7 +70,7 @@ export function startManagement() {
           items: state.items.length,
           programmes: state.epg.length,
           busy: true,
-          version: "1.9.0",
+          version: "1.10.0",
         });
         if (useStore.getState().settings.managerUrl === base)
           useStore.setState({ managerStatus: "Conectado ao painel" });
@@ -127,11 +127,24 @@ export function startManagement() {
                 await db.epgState.delete(source.id);
               }
             await db.sources.bulkPut(
-              incoming.map((s: any) => ({
-                ...s,
-                updated: old.get(s.id)?.updated,
-                epgUpdated: old.get(s.id)?.epgUpdated,
-              })),
+              incoming.map((s: any) => {
+                const previous = old.get(s.id);
+                const same =
+                  previous &&
+                  ["url", "username", "password", "type", "allowHttp"].every(
+                    (k) => (previous as any)[k] === s[k],
+                  );
+                return {
+                  ...s,
+                  updated: same ? previous.updated : undefined,
+                  epgUpdated: same ? previous.epgUpdated : undefined,
+                  classificationVersion: same
+                    ? previous.classificationVersion
+                    : undefined,
+                  categories: same ? previous.categories : undefined,
+                  importReport: same ? previous.importReport : undefined,
+                };
+              }),
             );
           },
         );
@@ -173,7 +186,7 @@ export function startManagement() {
         items: current.items.length,
         programmes: current.epg.length,
         busy: current.busy,
-        version: "1.9.0",
+        version: "1.10.0",
       });
       if (useStore.getState().settings.managerUrl !== base) return;
       if (current.managerStatus !== "Conectado ao painel")

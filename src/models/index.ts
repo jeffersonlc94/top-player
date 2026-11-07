@@ -1,4 +1,23 @@
-export type Kind = "live" | "movie" | "series";
+export type Kind = "live" | "movie" | "series" | "unknown";
+export interface CategoryDefinition {
+  id: string;
+  key: string;
+  kind: Kind;
+  name: string;
+}
+export interface ImportReport {
+  version: number;
+  protocol: Source["type"];
+  input: number;
+  invalid: number;
+  duplicates: number;
+  counts: Record<Kind | "episodes", number>;
+  categories: Record<Kind, number>;
+  unknown: { title: string; reason: string }[];
+  warnings: string[];
+  stored?: Record<Kind | "episodes", number>;
+  checkedAt?: number;
+}
 export interface Media {
   id: string;
   sourceId: string;
@@ -6,6 +25,13 @@ export interface Media {
   title: string;
   kind: Kind;
   category: string;
+  categoryId?: string;
+  categoryKey?: string;
+  seriesId?: string;
+  classification?: string;
+  classificationVersion?: number;
+  catalogRevision?: number;
+  classificationMeta?: Record<string, string>;
   url?: string;
   image?: string;
   description?: string;
@@ -46,6 +72,10 @@ export interface Source {
   allowHttp: boolean;
   interval: number;
   updated?: number;
+  classificationVersion?: number;
+  catalogRevision?: number;
+  categories?: CategoryDefinition[];
+  importReport?: ImportReport;
   epgUpdated?: number;
   gateway?: boolean;
   image?: string;

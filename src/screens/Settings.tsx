@@ -694,23 +694,13 @@ export function SettingsScreen({
                 de computador nem do painel.
               </p>
               <p>
-                O catálogo é compactado. O limite abaixo não aumenta a quota que
-                o sistema concede à TV.
+                O catálogo é compactado. A capacidade de armazenamento depende
+                da quota que o sistema concede à TV.
               </p>
-              <label>
-                Limite alvo de metadados (MB)
-                <input
-                  type="number"
-                  min="10"
-                  max="500"
-                  value={settings.cacheMB}
-                  onChange={(e) =>
-                    save({
-                      cacheMB: Math.max(10, Math.min(500, +e.target.value)),
-                    })
-                  }
-                />
-              </label>
+              <p>
+                O catálogo completo e o histórico são preservados. O cache de
+                capas é limitado automaticamente.
+              </p>
               <div className="actions">
                 <button
                   onClick={() =>
@@ -768,7 +758,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.9.0</h2>
+              <h2>TOP PLAYER 1.10.0</h2>
               <button
                 onClick={() => setNotice(JSON.stringify(performanceSummary()))}
               >

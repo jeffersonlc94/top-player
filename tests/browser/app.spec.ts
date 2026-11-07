@@ -1600,3 +1600,69 @@ test("guia virtualiza mil canais e mantém navegação por horário sem abrir v�
     selected,
   );
 });
+
+test("importação mantém tipos separados após reabrir e oferece diagnóstico sem classificação manual", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db, replaceCatalog } = await import(
+      "/src/database/db.ts" as string
+    );
+    const { parseM3U } = await import(
+      "/src/providers/M3UProvider.ts" as string
+    );
+    const { useStore } = await import("/src/app/store.ts" as string);
+    const s: any = {
+      id: "separate",
+      name: "Fonte separada",
+      type: "m3u",
+      url: "https://media.example/list",
+      kind: "movie",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+      classificationVersion: 2,
+      updated: Date.now(),
+    };
+    const rows = await parseM3U(
+      '#EXTM3U\n#EXTINF:-1 group-title="Séries",Filme correto\nhttps://media.example/movie/u/p/1.mp4\n#EXTINF:-1 group-title="Filmes",História S01E01\nhttps://media.example/series/u/p/2.mkv\n#EXTINF:-1 group-title="24HS: SERIES",Canal correto\nhttps://media.example/u/p/3.ts\n#EXTINF:-1 group-title="Netflix",Conteúdo ambíguo\nhttps://media.example/opaque',
+      s,
+    );
+    s.importReport.stored = s.importReport.counts;
+    await db.sources.put(s);
+    await replaceCatalog(s.id, rows);
+    await useStore.getState().load();
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
+  await expect(page.locator(".card")).toHaveCount(1);
+  await expect(page.locator(".card")).toContainText("Filme correto");
+  await page.getByRole("button", { name: "▤ Séries", exact: true }).click();
+  await expect(page.locator(".card")).toHaveCount(1);
+  await expect(page.locator(".card")).toContainText("História");
+  await page.getByRole("button", { name: "◉ TV ao Vivo", exact: true }).click();
+  await page.getByRole("button", { name: /Todos os canais/ }).click();
+  await expect(page.locator(".live-channel")).toHaveCount(1);
+  await expect(page.locator(".live-channel")).toContainText("Canal correto");
+  await page.getByRole("button", { name: "⌕ Pesquisar", exact: true }).click();
+  await choose(page.getByLabel("Tipo de conteúdo", { exact: true }), "unknown");
+  await expect(page.locator(".card")).toHaveCount(1);
+  await expect(page.locator(".card")).toContainText("NÃO IDENTIFICADO");
+  await page
+    .getByRole("button", { name: "⚙ Configurações", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Listas IPTV", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Diagnóstico da importação", exact: true })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Diagnóstico da importação" }),
+  ).toBeVisible();
+  await expect(page.getByRole("table")).toContainText("Não identificados");
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "Diagnóstico da importação" }),
+  ).toHaveCount(0);
+});

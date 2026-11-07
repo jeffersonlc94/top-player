@@ -354,6 +354,7 @@ export function Catalog({
                   <option value="live">TV ao vivo</option>
                   <option value="movie">Filmes</option>
                   <option value="series">Séries</option>
+                  <option value="unknown">Não identificados</option>
                 </TVSelect>
               )}
               <TVSelect

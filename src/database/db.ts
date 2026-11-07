@@ -71,6 +71,10 @@ class Database extends Dexie {
       epgChannels: "id,sourceId,generation,[sourceId+generation+key],*aliases",
       epgState: "sourceId",
     });
+    this.version(6).stores({
+      media:
+        "id,sourceId,kind,category,tvgId,lastWatched,added,[sourceId+kind+externalId],[sourceId+kind+categoryId]",
+    });
   }
 }
 export const db = new Database();
@@ -207,7 +211,7 @@ export async function replaceCatalog(
         added.set(m.id, m.added);
         legacyIds.push(m.id);
         if (!m.id.startsWith(prefix)) safeRange = false;
-        if (hasPersonal(m)) personal.push(m);
+        if (hasPersonal(m) || typeof m.favorite === "boolean") personal.push(m);
       } else if (m.id.startsWith(prefix)) safeRange = false;
     }
   });
@@ -215,31 +219,154 @@ export async function replaceCatalog(
     .where("sourceId")
     .equals(sourceId)
     .toArray();
+  const incoming = new Map<string, Media>();
+  for (const m of items) incoming.set(m.id, m);
+  const rawIds = new Set(personal.map((m) => m.id));
   for (const chunk of previous)
-    for (const m of await decode(chunk))
-      if (!added.has(m.id)) added.set(m.id, m.added);
-  const personalByUrl = new Map(
-    personal.filter((m) => m.url).map((m) => [m.url + "\n" + m.category, m]),
-  );
-  const migrated = items.flatMap((m) => {
-    const old = personalByUrl.get(m.url + "\n" + m.category);
-    return old && old.id !== m.id
-      ? [
-          {
-            ...old,
-            ...m,
-            favorite: old.favorite,
-            position: old.position,
-            lastWatched: old.lastWatched,
-            watched: old.watched,
-            added: old.added,
-          },
-        ]
-      : [];
-  });
-  const migratedUrls = new Set(migrated.map((m) => m.url + "\n" + m.category));
+    for (const old of await decode(chunk)) {
+      const current = incoming.get(old.id);
+      if (!current) {
+        if (
+          (old.favorite ||
+            old.lastWatched ||
+            old.position ||
+            old.watched ||
+            old.customized) &&
+          !rawIds.has(old.id)
+        ) {
+          personal.push(old);
+          rawIds.add(old.id);
+        }
+        continue;
+      }
+      if (!added.has(current.id)) current.added = old.added;
+      if (!hasPersonal(old)) continue;
+      if (old.kind === current.kind) {
+        const authoritative = !!(old.metadataSource || old.artworkChecked);
+        Object.assign(current, {
+          image: authoritative
+            ? old.image || current.image
+            : current.image || old.image,
+          description: authoritative
+            ? old.description || current.description
+            : current.description || old.description,
+          duration: current.duration || old.duration,
+          year: current.year || old.year,
+          genre: current.genre || old.genre,
+          banner: old.banner || current.banner,
+          cast: old.cast || current.cast,
+          director: old.director || current.director,
+          rating: old.rating ?? current.rating,
+          metadataSource: old.metadataSource,
+          metadataChecked: old.metadataChecked,
+          artworkChecked: old.artworkChecked,
+        });
+      }
+      Object.assign(current, {
+        favorite: old.favorite ?? current.favorite,
+        position: old.position ?? current.position,
+        lastWatched: old.lastWatched ?? current.lastWatched,
+        watched: old.watched ?? current.watched,
+        customized: old.customized ?? current.customized,
+      });
+    }
+  incoming.clear();
+  rawIds.clear();
+  const byId = new Map(personal.map((m) => [m.id, m]));
+  const byAddress = new Map<string, Media[]>(),
+    byUrl = new Map<string, Media[]>(),
+    byRoot = new Map<string, Media[]>();
+  const append = (map: Map<string, Media[]>, key: string, m: Media) =>
+    map.set(key, [...(map.get(key) || []), m]);
+  for (const m of personal) {
+    if (m.url) {
+      append(byAddress, m.url + "\n" + m.category, m);
+      append(byUrl, m.url, m);
+    } else if (m.kind === "series")
+      append(byRoot, m.title + "\n" + m.category, m);
+  }
+  const newUrlCounts = new Map<string, number>(),
+    newRootCounts = new Map<string, number>();
+  for (const m of items) {
+    if (m.url && byUrl.has(m.url))
+      newUrlCounts.set(m.url, (newUrlCounts.get(m.url) || 0) + 1);
+    else if (!m.url) {
+      const key = m.title + "\n" + m.category;
+      if (byRoot.has(key))
+        newRootCounts.set(key, (newRootCounts.get(key) || 0) + 1);
+    }
+  }
+  const userData = (m: Media) =>
+    !!(m.favorite || m.lastWatched || m.position || m.watched || m.customized);
+  const consumed = new Set<string>(),
+    migrated: Media[] = [];
+  for (const m of items) {
+    const address = m.url + "\n" + m.category,
+      root = m.title + "\n" + m.category;
+    const matches = byId.has(m.id)
+      ? [byId.get(m.id)!]
+      : m.url
+        ? byAddress.get(address) ||
+          (newUrlCounts.get(m.url) === 1 ? byUrl.get(m.url) : undefined)
+        : newRootCounts.get(root) === 1
+          ? byRoot.get(root)
+          : undefined;
+    if (!matches?.length) {
+      if (userData(m)) migrated.push(m);
+      continue;
+    }
+    const old = [...matches].sort(
+      (a, b) => (b.lastWatched || 0) - (a.lastWatched || 0),
+    )[0];
+    matches.forEach((row) => consumed.add(row.id));
+    const enriched: Media = {
+      ...old,
+      ...m,
+      duration: m.duration || old.duration,
+      year: m.year || old.year,
+      genre: m.genre || old.genre,
+      banner: old.banner || m.banner,
+      cast: old.cast || m.cast,
+      director: old.director || m.director,
+      rating: old.rating ?? m.rating,
+      variants: { ...m.variants, ...old.variants },
+      favorite: matches.some((row) => row.favorite === true)
+        ? true
+        : matches.some((row) => row.favorite === false)
+          ? false
+          : m.favorite,
+      position: old.position ?? m.position,
+      lastWatched: old.lastWatched ?? m.lastWatched,
+      watched: old.watched ?? m.watched,
+      added: Math.min(m.added, ...matches.map((row) => row.added)),
+      image:
+        old.artworkChecked || old.metadataSource === "provider"
+          ? old.image || m.image
+          : m.image || old.image,
+      description:
+        old.metadataSource === "provider"
+          ? old.description || m.description
+          : m.description || old.description,
+      ...(old.kind !== m.kind
+        ? {
+            image: m.image,
+            description: m.description,
+            banner: m.banner,
+            genre: m.genre,
+            cast: m.cast,
+            director: m.director,
+            rating: m.rating,
+            metadataSource: undefined,
+            metadataChecked: undefined,
+            artworkChecked: undefined,
+          }
+        : {}),
+    };
+    Object.assign(m, enriched);
+    if (matches.some(userData) || userData(m)) migrated.push(m);
+  }
   const preserved = personal
-    .filter((m) => !migratedUrls.has(m.url + "\n" + m.category))
+    .filter((m) => !consumed.has(m.id) && userData(m))
     .concat(migrated);
   const prepared: CatalogChunk[] = [];
   const retained = new Set<string>();
@@ -276,34 +403,11 @@ export async function replaceCatalog(
   });
 }
 
-export async function trimCache(maxMB: number) {
+export async function trimCache(_maxMB: number) {
+  // Imported catalogue records are authoritative data, not disposable artwork cache.
+  // IndexedDB quota failures roll back replacement; only explicit user actions clear a catalogue.
   await db.epg
     .where("end")
     .below(Date.now() - 86400000)
     .delete();
-  const chunks = await db.catalog.orderBy("updated").toArray();
-  let bytes = chunks.reduce((sum, chunk) => sum + chunk.payload.size, 0);
-  const encoder = new TextEncoder();
-  const removable: { id: string; bytes: number; added: number }[] = [];
-  await mediaBatches((batch) => {
-    for (const m of batch) {
-      const size = encoder.encode(JSON.stringify(m)).length;
-      bytes += size;
-      if (!hasPersonal(m))
-        removable.push({ id: m.id, bytes: size, added: m.added });
-    }
-  });
-  const drop: string[] = [];
-  for (const m of removable.sort((a, b) => a.added - b.added)) {
-    if (bytes <= maxMB * 1048576) break;
-    bytes -= m.bytes;
-    drop.push(m.id);
-  }
-  for (let i = 0; i < drop.length; i += 5000)
-    await db.media.bulkDelete(drop.slice(i, i + 5000));
-  for (const chunk of chunks) {
-    if (bytes <= maxMB * 1048576) break;
-    await db.catalog.delete(chunk.id);
-    bytes -= chunk.payload.size;
-  }
 }
