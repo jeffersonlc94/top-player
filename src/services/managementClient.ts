@@ -70,7 +70,7 @@ export function startManagement() {
           items: state.items.length,
           programmes: state.epg.length,
           busy: true,
-          version: "1.8.0",
+          version: "1.9.0",
         });
         if (useStore.getState().settings.managerUrl === base)
           useStore.setState({ managerStatus: "Conectado ao painel" });
@@ -103,10 +103,15 @@ export function startManagement() {
         const ids = new Set(incoming.map((s: any) => s.id));
         await db.transaction(
           "rw",
-          db.sources,
-          db.catalog,
-          db.media,
-          db.epg,
+          [
+            db.sources,
+            db.catalog,
+            db.media,
+            db.epg,
+            db.epgChunks,
+            db.epgChannels,
+            db.epgState,
+          ],
           async () => {
             for (const source of state.sources)
               if (!ids.has(source.id)) {
@@ -114,6 +119,12 @@ export function startManagement() {
                 await db.catalog.where("sourceId").equals(source.id).delete();
                 await db.media.where("sourceId").equals(source.id).delete();
                 await db.epg.where("sourceId").equals(source.id).delete();
+                await db.epgChunks.where("sourceId").equals(source.id).delete();
+                await db.epgChannels
+                  .where("sourceId")
+                  .equals(source.id)
+                  .delete();
+                await db.epgState.delete(source.id);
               }
             await db.sources.bulkPut(
               incoming.map((s: any) => ({
@@ -162,7 +173,7 @@ export function startManagement() {
         items: current.items.length,
         programmes: current.epg.length,
         busy: current.busy,
-        version: "1.8.0",
+        version: "1.9.0",
       });
       if (useStore.getState().settings.managerUrl !== base) return;
       if (current.managerStatus !== "Conectado ao painel")

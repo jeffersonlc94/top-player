@@ -2250,3 +2250,213 @@ a:focus-visible {
   border-radius: 10px;
   margin-top: 1rem;
 }
+
+.live-workspace {
+  height: calc(100vh - 4rem);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.5rem;
+  min-height: 0;
+}
+.live-mode-toolbar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.live-mode-toolbar button {
+  font-size: 0.8rem;
+  min-height: 2.2rem;
+  padding: 0.4rem 0.8rem;
+}
+.live-workspace > .live-screen {
+  height: 100%;
+  min-height: 0;
+}
+.live-screen.live-mode-guide {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(8rem, 24%) minmax(0, 1fr);
+  gap: 0.6rem;
+}
+.live-mode-guide > .live-left {
+  display: none;
+}
+.live-mode-guide > .live-right {
+  display: grid;
+  grid-template-columns: minmax(12rem, 30%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0.7rem;
+  min-height: 0;
+}
+.live-mode-guide .live-preview-slot {
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+.live-mode-guide .live-program {
+  margin: 0;
+  min-height: 0;
+  padding: 0.6rem 0.8rem;
+  overflow: auto;
+}
+.guide-selection-info h2 {
+  font-size: 1.1rem;
+  margin: 0.2rem 0;
+}
+.guide-selection-info small,
+.guide-selection-info p {
+  font-size: 0.75rem;
+  margin: 0.3rem 0;
+}
+.guide-selection-info p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.interactive-guide {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 0.35rem;
+  min-height: 0;
+  min-width: 0;
+  padding: 0.5rem;
+  background: var(--surface);
+  border: 1px solid #41424c;
+  border-radius: 10px;
+}
+.guide-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.guide-controls label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.7rem;
+  min-width: 0;
+}
+.guide-controls .tv-select {
+  width: 16rem;
+  max-width: 32vw;
+}
+.guide-controls button {
+  font-size: 0.72rem;
+  padding: 0.35rem 0.6rem;
+  min-height: 2rem;
+}
+.guide-controls small {
+  margin-left: auto;
+  font-size: 0.65rem;
+}
+.guide-time-header {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: 0.4rem;
+  font-size: 0.7rem;
+  padding: 0.15rem 0.2rem;
+  color: var(--muted);
+}
+.guide-time-header > div {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.guide-viewport {
+  display: grid;
+  gap: 0.25rem;
+  min-height: 0;
+  overflow: hidden;
+}
+.interactive-guide .guide-row {
+  grid-template-columns: 13rem minmax(0, 1fr);
+  height: auto;
+  margin: 0;
+  min-height: 0;
+  gap: 0.4rem;
+}
+.guide-channel {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.3rem 0.45rem;
+}
+.guide-channel strong {
+  font-size: 0.72rem;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.guide-logo {
+  display: block;
+  flex: 0 0 2rem;
+  height: 2rem;
+  position: relative;
+  overflow: hidden;
+}
+.guide-logo img {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+.interactive-guide .guide-track {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.interactive-guide .guide-track > button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0.3rem 0.4rem;
+  font-size: 0.72rem;
+}
+.interactive-guide .guide-track strong {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.interactive-guide .guide-track small {
+  font-size: 0.6rem;
+  margin-top: 0.1rem;
+}
+.guide-track .programme-now {
+  background: #273b34;
+  border-color: var(--accent);
+}
+.guide-track progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  width: 100%;
+  margin: 0;
+}
+.guide-now-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  z-index: 3;
+  pointer-events: none;
+}
+.guide-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.63rem;
+  color: var(--muted);
+  padding: 0.2rem;
+}
+.guide-footer span:last-child {
+  flex-shrink: 0;
+}
+.guide-empty,
+.guide-fallback {
+  padding: 1rem;
+}

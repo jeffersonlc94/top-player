@@ -11,6 +11,26 @@ interface CatalogChunk {
   count: number;
   updated: number;
 }
+export interface EpgChunk {
+  id: string;
+  sourceId: string;
+  generation: string;
+  channel: string;
+  start: number;
+  end: number;
+  payload: Blob;
+  compressed: boolean;
+  count: number;
+}
+export interface EpgChannel {
+  id: string;
+  sourceId: string;
+  generation: string;
+  channel: string;
+  key: string;
+  aliases: string[];
+  names: string[];
+}
 class Database extends Dexie {
   playerPrefs!: Table<{ id: string; value: ItemPreferences }>;
   media!: Table<Media>;
@@ -24,6 +44,15 @@ class Database extends Dexie {
   }>;
   sources!: Table<Source>;
   epg!: Table<Programme>;
+  epgChunks!: Table<EpgChunk>;
+  epgChannels!: Table<EpgChannel>;
+  epgState!: Table<{
+    sourceId: string;
+    generation: string;
+    count: number;
+    start: number;
+    end: number;
+  }>;
   settings!: Table<{ id: string; value: Settings }>;
   constructor() {
     super("top-player");
@@ -36,6 +65,12 @@ class Database extends Dexie {
     this.version(2).stores({ images: "url,touched" });
     this.version(3).stores({ catalog: "id,sourceId,updated" });
     this.version(4).stores({ playerPrefs: "id" });
+    this.version(5).stores({
+      epg: "id,sourceId,channel,start,end,[sourceId+channel+end]",
+      epgChunks: "id,sourceId,generation,[sourceId+generation+channel]",
+      epgChannels: "id,sourceId,generation,[sourceId+generation+key],*aliases",
+      epgState: "sourceId",
+    });
   }
 }
 export const db = new Database();

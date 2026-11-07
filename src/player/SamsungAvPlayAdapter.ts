@@ -205,9 +205,19 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     if (!show) this.options.onSubtitle?.("", 0);
   }
   setRect(rect: { x: number; y: number; width: number; height: number }) {
-    this.rect = rect;
-    if (this.api.getState() !== "NONE")
-      this.api.setDisplayRect(rect.x, rect.y, rect.width, rect.height);
+    if (!Object.values(rect).every(Number.isFinite)) return;
+    const x = Math.max(0, Math.min(1919, Math.round(rect.x))),
+      y = Math.max(0, Math.min(1079, Math.round(rect.y))),
+      width = Math.min(1920 - x, Math.round(rect.width)),
+      height = Math.min(1080 - y, Math.round(rect.height));
+    if (width < 1 || height < 1) return;
+    this.rect = { x, y, width, height };
+    try {
+      if (this.api.getState() !== "NONE")
+        this.api.setDisplayRect(x, y, width, height);
+    } catch {
+      /* A transient layout change must never destroy playback or the UI. */
+    }
   }
   subtitleDelay(ms: number) {
     this.api.setSubtitlePosition(ms);

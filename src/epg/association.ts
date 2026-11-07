@@ -1,10 +1,21 @@
 import type { Media, Programme } from "../models";
 export const epgKey = (value: string) =>
-  value.normalize("NFKC").trim().toLocaleLowerCase("pt-BR");
+  String(value || "")
+    .normalize("NFKC")
+    .trim()
+    .toLocaleLowerCase("pt-BR");
 export function epgIndex(programmes: Programme[], shiftMinutes = 0) {
   const map = new Map<string, Programme[]>(),
     aliases = new Map<string, Set<string>>();
   for (const original of programmes) {
+    if (
+      !original?.channel ||
+      !original.sourceId ||
+      !Number.isFinite(original.start) ||
+      !Number.isFinite(original.end) ||
+      original.end <= original.start
+    )
+      continue;
     const p = shiftMinutes
       ? {
           ...original,

@@ -80,7 +80,8 @@ export function SourceSettings() {
                     await db.sources.delete(s.id);
                     await db.catalog.where("sourceId").equals(s.id).delete();
                     await db.media.where("sourceId").equals(s.id).delete();
-                    await db.epg.where("sourceId").equals(s.id).delete();
+                    const { clearEpg } = await import("../epg/refresh");
+                    await clearEpg(s.id);
                   });
               }}
             >

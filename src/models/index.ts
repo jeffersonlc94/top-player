@@ -61,6 +61,7 @@ export interface Programme {
   start: number;
   end: number;
   description?: string;
+  genre?: string;
 }
 export type StreamFormat = "auto" | "ts" | "hls" | "mp4" | "dash";
 export interface SubtitleStyle {

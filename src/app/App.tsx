@@ -396,7 +396,6 @@ export function App() {
               select(m);
             }}
             items={live}
-            epg={useStore.getState().epg}
             playingId={
               playing?.item.kind === "live" ? playing.item.id : undefined
             }

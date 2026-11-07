@@ -100,7 +100,7 @@ export function useTvNetworkServer(enabled: boolean) {
           body = phoneScript;
           contentType = "text/javascript; charset=utf-8";
         } else if (r.method === "GET" && r.path === "/api/health") {
-          body = { app: "TOP PLAYER", version: "1.8.0", server: "tv" };
+          body = { app: "TOP PLAYER", version: "1.9.0", server: "tv" };
         } else if (r.path === "/api/pair" && r.method === "POST") {
           body = pairing.claim(JSON.parse(r.body).token);
           useTvNetwork.setState({ invitation: null });

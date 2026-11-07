@@ -38,7 +38,7 @@ interface State {
   enrich: (
     changes: { item: Media; changes: Partial<Media> }[],
   ) => Promise<void>;
-  configure: (s: Settings) => Promise<void>;
+  configure: (s: Partial<Settings>) => Promise<void>;
   updateEpg: (s: Source) => Promise<void>;
 }
 let importController: AbortController | undefined;
@@ -77,7 +77,7 @@ export const useStore = create<State>((set, get) => ({
   load: async () => {
     const [sources, epg, settings] = await Promise.all([
       db.sources.toArray(),
-      db.epg.toArray(),
+      db.epg.limit(4000).toArray(),
       db.settings.get("main"),
     ]);
     const stored = settings?.value;
@@ -173,7 +173,7 @@ export const useStore = create<State>((set, get) => ({
         });
         try {
           await importEpg(s);
-          set({ epg: await db.epg.toArray() });
+          set({ epg: await db.epg.limit(4000).toArray() });
         } catch {
           epgWarning = true;
         }
@@ -203,7 +203,7 @@ export const useStore = create<State>((set, get) => ({
       const count = await importEpg(source);
       set({
         sources: await db.sources.toArray(),
-        epg: await db.epg.toArray(),
+        epg: await db.epg.limit(4000).toArray(),
         message: `${count} programas de EPG importados`,
       });
     } catch {
@@ -253,8 +253,18 @@ export const useStore = create<State>((set, get) => ({
     const byId = new Map(saved.map((m) => [m.id, m]));
     set({ items: get().items.map((m) => byId.get(m.id) || m) });
   },
-  configure: async (settings) => {
+  configure: async (patch) => {
     const previous = get().settings;
+    const settings = {
+      ...defaults,
+      ...previous,
+      ...patch,
+      subtitles: {
+        ...defaults.subtitles,
+        ...previous.subtitles,
+        ...patch.subtitles,
+      },
+    };
     try {
       localStorage.setItem(
         "top-player:appearance",

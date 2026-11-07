@@ -106,7 +106,7 @@ export function SettingsScreen({
       await task();
       useStore.setState({
         sources: await db.sources.toArray(),
-        epg: await db.epg.toArray(),
+        epg: await db.epg.limit(4000).toArray(),
       });
     } catch {
       setNotice("Não foi possível concluir. Verifique os dados e a conexão.");
@@ -543,10 +543,8 @@ export function SettingsScreen({
                       type="button"
                       onClick={() =>
                         run(async () => {
-                          await db.epg
-                            .where("sourceId")
-                            .equals(selectedSource.id)
-                            .delete();
+                          const { clearEpg } = await import("../epg/refresh");
+                          await clearEpg(selectedSource.id);
                         })
                       }
                     >
@@ -563,13 +561,13 @@ export function SettingsScreen({
                         if (file)
                           void run(async () => {
                             if (file.size > 64 * 1048576) throw Error();
-                            const { parseXMLTV } = await import("../epg/xmltv");
-                            const rows = await parseXMLTV(
-                              await file.text(),
-                              selectedSource.id,
+                            const { importEpg } =
+                              await import("../epg/refresh");
+                            const count = await importEpg(
+                              selectedSource,
+                              new Response(file),
                             );
-                            await db.epg.bulkPut(rows);
-                            setNotice(`${rows.length} programas importados`);
+                            setNotice(`${count} programas importados`);
                           });
                       }}
                     />
@@ -770,7 +768,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.8.0</h2>
+              <h2>TOP PLAYER 1.9.0</h2>
               <button
                 onClick={() => setNotice(JSON.stringify(performanceSummary()))}
               >

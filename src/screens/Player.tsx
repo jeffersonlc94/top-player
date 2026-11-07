@@ -114,11 +114,16 @@ export function Player({
     const el = host.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
+    const left = Math.max(0, r.left),
+      top = Math.max(0, r.top),
+      right = Math.min(window.innerWidth, r.right),
+      bottom = Math.min(window.innerHeight, r.bottom);
+    if (right <= left || bottom <= top) return;
     adapter.current?.setRect?.({
-      x: Math.round((r.left / window.innerWidth) * 1920),
-      y: Math.round((r.top / window.innerHeight) * 1080),
-      width: Math.round((r.width / window.innerWidth) * 1920),
-      height: Math.round((r.height / window.innerHeight) * 1080),
+      x: Math.round((left / window.innerWidth) * 1920),
+      y: Math.round((top / window.innerHeight) * 1080),
+      width: Math.round(((right - left) / window.innerWidth) * 1920),
+      height: Math.round(((bottom - top) / window.innerHeight) * 1080),
     });
   };
   useEffect(() => {

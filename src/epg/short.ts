@@ -1,3 +1,4 @@
+import { invalidateEpg } from "./repository";
 import { db } from "../database/db";
 import { xtream } from "../providers/XtreamProvider";
 import type { Media, Source, Programme } from "../models";
@@ -21,7 +22,7 @@ export async function shortEpg(source: Source, item: Media) {
       if (u.origin === new URL(source.url).origin)
         id =
           u.pathname.match(
-            /\/live\/[^/]+\/[^/]+\/(\d+)(?:\.[a-z0-9]+)?$/i,
+            /\/(?:live\/)?[^/]+\/[^/]+\/(\d+)(?:\.(?:ts|m3u8))?$/i,
           )?.[1] || "";
     } catch {}
   if (!/^\d+$/.test(id) || !source.username || !source.password) return [];
@@ -58,7 +59,10 @@ export async function shortEpg(source: Source, item: Media) {
           end,
         });
       }
-      if (rows.length) await db.epg.bulkPut(rows);
+      if (rows.length) {
+        await db.epg.bulkPut(rows);
+        invalidateEpg();
+      }
       return rows;
     })
     .catch(() => []);

@@ -1,12 +1,13 @@
 import { useWholeRows } from "../navigation/useWholeRows";
 import { flushSync } from "react-dom";
 import { shortEpg } from "../epg/short";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Media, Programme } from "../models";
 import { categoriesFor } from "../models/catalog";
 import { PosterImage } from "../components/PosterImage";
-import { Guide } from "../components/Guide";
-import { epgIndex, channelProgrammes, currentNext } from "../epg/association";
+import { Guide, GuideBoundary, guideClock } from "../components/Guide";
+import { currentNext } from "../epg/association";
+import { useVisibleEpg } from "../epg/repository";
 import { useStore } from "../app/store";
 const clock = (time: number) =>
   new Date(time).toLocaleTimeString("pt-BR", {
@@ -15,7 +16,6 @@ const clock = (time: number) =>
   });
 export function LiveTV({
   items,
-  epg,
   playingId,
   onPreview,
   onFullscreen,
@@ -24,7 +24,6 @@ export function LiveTV({
   onDetails,
 }: {
   items: Media[];
-  epg: Programme[];
   playingId?: string;
   onPreview: (m: Media) => void;
   onFullscreen: () => void;
@@ -48,12 +47,20 @@ export function LiveTV({
     [page, setPage] = useState<number>(saved.page || 0),
     [categoryPage, setCategoryPage] = useState<number>(saved.categoryPage || 0),
     [selectedId, setSelectedId] = useState<string>(saved.selectedId || ""),
-    [guideVisible, setGuideVisible] = useState(false),
+    [guideVisible, setGuideVisible] = useState(saved.mode === "guide"),
+    [highlighted, setHighlighted] = useState<{
+      media?: Media;
+      programme?: Programme;
+    }>({}),
     [day, setDay] = useState(""),
     [now, setNow] = useState(Date.now());
   const root = useRef<HTMLDivElement>(null);
   const shift = useStore((s) => s.settings.epgShift);
-  const index = useMemo(() => epgIndex(epg, shift), [epg, shift]);
+  const highlight = useCallback(
+    (media: Media | undefined, programme: Programme | undefined) =>
+      setHighlighted({ media, programme }),
+    [],
+  );
   const hints = useStore((s) => s.categoryHints);
   const categories = useMemo(() => {
     const map = new Map(categoriesFor(items, "live"));
@@ -91,13 +98,33 @@ export function LiveTV({
       ),
     [items, categoryIndex, category, query],
   );
+  const guideChannels = useMemo(
+    () =>
+      (category === "Todas" || category === "★ Favoritos"
+        ? items
+        : categoryIndex.get(category) || []
+      ).filter(
+        (m) => m.kind === "live" && (category !== "★ Favoritos" || m.favorite),
+      ),
+    [items, categoryIndex, category],
+  );
+  const listWindow = useMemo(
+    () => channels.slice(page * 30, (page + 1) * 30),
+    [channels, page],
+  );
+  const listEpg = useVisibleEpg(
+    guideVisible ? [] : listWindow,
+    Math.floor(now / 1800000) * 1800000 - 3600000,
+    Math.floor(now / 1800000) * 1800000 + 3 * 3600000,
+    shift,
+  );
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(t);
   }, []);
   useEffect(() => {
-    onRows(channels);
-  }, [channels]);
+    onRows(guideVisible ? guideChannels : channels);
+  }, [channels, guideChannels, guideVisible]);
   useEffect(() => {
     sessionStorage.setItem(
       "live-navigation",
@@ -108,9 +135,18 @@ export function LiveTV({
         page,
         categoryPage,
         selectedId,
+        mode: guideVisible ? "guide" : "list",
       }),
     );
-  }, [categoriesOpen, category, query, page, categoryPage, selectedId]);
+  }, [
+    categoriesOpen,
+    category,
+    query,
+    page,
+    categoryPage,
+    selectedId,
+    guideVisible,
+  ]);
   const openCategories = () => {
     setCategoriesOpen(true);
     requestAnimationFrame(() =>
@@ -121,6 +157,14 @@ export function LiveTV({
   };
   useEffect(() => {
     const back = (e: Event) => {
+      if (guideVisible) {
+        e.preventDefault();
+        setGuideVisible(false);
+        requestAnimationFrame(() =>
+          root.current?.querySelector<HTMLElement>(".live-channel")?.focus(),
+        );
+        return;
+      }
       if (searchOpen) {
         e.preventDefault();
         setSearchOpen(false);
@@ -140,7 +184,7 @@ export function LiveTV({
     };
     document.addEventListener("top-player:back", back);
     return () => document.removeEventListener("top-player:back", back);
-  }, [categoriesOpen, searchOpen, selectedId]);
+  }, [categoriesOpen, searchOpen, selectedId, guideVisible]);
   useEffect(() => {
     requestAnimationFrame(() => {
       if (categoriesOpen)
@@ -167,12 +211,15 @@ export function LiveTV({
     );
   };
   const current =
-      items.find((m) => m.id === playingId) ||
-      items.find((m) => m.id === selectedId),
-    programmes = useMemo(
-      () => (current ? channelProgrammes(index, current) : []),
-      [index, current],
-    );
+    items.find((m) => m.id === playingId) ||
+    items.find((m) => m.id === selectedId);
+  const currentEpg = useVisibleEpg(
+    current ? [current] : [],
+    Math.floor(now / 3600000) * 3600000 - 86400000,
+    Math.floor(now / 3600000) * 3600000 + 86400000,
+    shift,
+  );
+  const programmes = current ? currentEpg.rows.get(current.id) || [] : [];
   const sources = useStore((s) => s.sources);
   useEffect(() => {
     if (!current || programmes.some((p) => p.end > Date.now())) return;
@@ -211,10 +258,24 @@ export function LiveTV({
     (p) => new Date(p.start).toLocaleDateString("sv-SE") === activeDay,
   );
   return (
-    <>
+    <div className="live-workspace">
+      <div className="live-mode-toolbar">
+        <button
+          aria-pressed={!guideVisible}
+          onClick={() => setGuideVisible(false)}
+        >
+          Lista de Canais
+        </button>
+        <button
+          aria-pressed={guideVisible}
+          onClick={() => setGuideVisible(true)}
+        >
+          Guia de Programação
+        </button>
+      </div>
       <div
         ref={root}
-        className={`live-screen live-two-stage ${categoriesOpen ? "live-step-categories" : "live-step-channels"}`}
+        className={`live-screen live-two-stage ${guideVisible ? "live-mode-guide" : ""} ${categoriesOpen ? "live-step-categories" : "live-step-channels"}`}
       >
         <div className="live-left surface">
           {categoriesOpen ? (
@@ -302,7 +363,7 @@ export function LiveTV({
               <div className="live-scroll">
                 {channels.slice(page * 30, (page + 1) * 30).map((m, i) => {
                   const p = currentNext(
-                    channelProgrammes(index, m),
+                    listEpg.rows.get(m.id) || [],
                     now,
                   ).current;
                   return (
@@ -391,82 +452,124 @@ export function LiveTV({
             )}
           </div>
           <div className="live-program surface">
-            <div className="actions">
-              <h2>{current?.title || "Seu guia de programação"}</h2>
-              {current && (
-                <button onClick={() => onFavorite(current)}>
-                  {current.favorite ? "★ Favorito" : "☆ Favoritar"}
-                </button>
-              )}
-              <button onClick={() => setGuideVisible((v) => !v)}>
-                {guideVisible ? "Ocultar guia" : "Abrir guia de programação"}
-              </button>
-            </div>
-            <p className="remote-hint">
-              OK: prévia · OK novamente: tela cheia · Voltar: canais /
-              categorias
-            </p>
-            <h3>
-              Agora · {guide.current?.title || "Programação indisponível"}
-            </h3>
-            {guide.current && (
+            {guideVisible ? (
+              <div className="guide-selection-info">
+                <span className="eyebrow">
+                  {highlighted.media?.title || "Guia de Programação"}
+                </span>
+                <h2>
+                  {highlighted.programme?.title ||
+                    "Sem informações de programação"}
+                </h2>
+                {highlighted.programme && (
+                  <>
+                    <small>
+                      {guideClock(highlighted.programme.start)} —{" "}
+                      {guideClock(highlighted.programme.end)}
+                      {highlighted.programme.genre
+                        ? " · " + highlighted.programme.genre
+                        : ""}
+                    </small>
+                    <p>
+                      {highlighted.programme.description ||
+                        "Sinopse não fornecida pela fonte."}
+                    </p>
+                  </>
+                )}
+              </div>
+            ) : (
               <>
-                <progress
-                  max={guide.current.end - guide.current.start}
-                  value={now - guide.current.start}
-                />
-                <small>
-                  {clock(guide.current.start)} — {clock(guide.current.end)}
-                </small>
+                <div className="actions">
+                  <h2>{current?.title || "Seu guia de programação"}</h2>
+                  {current && (
+                    <button onClick={() => onFavorite(current)}>
+                      {current.favorite ? "★ Favorito" : "☆ Favoritar"}
+                    </button>
+                  )}
+                </div>
+                <p className="remote-hint">
+                  OK: prévia · OK novamente: tela cheia · Voltar: canais /
+                  categorias
+                </p>
+                <h3>
+                  Agora · {guide.current?.title || "Programação indisponível"}
+                </h3>
+                {guide.current && (
+                  <>
+                    <progress
+                      max={guide.current.end - guide.current.start}
+                      value={now - guide.current.start}
+                    />
+                    <small>
+                      {clock(guide.current.start)} — {clock(guide.current.end)}
+                    </small>
+                  </>
+                )}
+                <p>
+                  A seguir ·{" "}
+                  {guide.next
+                    ? `${clock(guide.next.start)} — ${clock(guide.next.end)} · ${guide.next.title}`
+                    : "Programação indisponível"}
+                </p>
+                {current && !programmes.length && onDetails && (
+                  <button onClick={() => onDetails(current)}>
+                    Associar EPG ao canal
+                  </button>
+                )}
+                <div className="epg-days">
+                  {dates.map((date) => (
+                    <button
+                      key={date}
+                      aria-pressed={date === activeDay}
+                      onClick={() => setDay(date)}
+                    >
+                      {new Date(date + "T12:00:00").toLocaleDateString(
+                        "pt-BR",
+                        {
+                          weekday: "short",
+                          day: "2-digit",
+                          month: "2-digit",
+                        },
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <div className="epg-day-programmes">
+                  {rows.map((p) => (
+                    <div
+                      className={
+                        p.id === guide.current?.id ? "programme-current" : ""
+                      }
+                      key={p.id}
+                    >
+                      <time>
+                        {clock(p.start)} — {clock(p.end)}
+                      </time>
+                      <strong>{p.title}</strong>
+                    </div>
+                  ))}
+                </div>
               </>
             )}
-            <p>
-              A seguir ·{" "}
-              {guide.next
-                ? `${clock(guide.next.start)} — ${clock(guide.next.end)} · ${guide.next.title}`
-                : "Programação indisponível"}
-            </p>
-            {current && !programmes.length && onDetails && (
-              <button onClick={() => onDetails(current)}>
-                Associar EPG ao canal
-              </button>
-            )}
-            <div className="epg-days">
-              {dates.map((date) => (
-                <button
-                  key={date}
-                  aria-pressed={date === activeDay}
-                  onClick={() => setDay(date)}
-                >
-                  {new Date(date + "T12:00:00").toLocaleDateString("pt-BR", {
-                    weekday: "short",
-                    day: "2-digit",
-                    month: "2-digit",
-                  })}
-                </button>
-              ))}
-            </div>
-            <div className="epg-day-programmes">
-              {rows.map((p) => (
-                <div
-                  className={
-                    p.id === guide.current?.id ? "programme-current" : ""
-                  }
-                  key={p.id}
-                >
-                  <time>
-                    {clock(p.start)} — {clock(p.end)}
-                  </time>
-                  <strong>{p.title}</strong>
-                </div>
-              ))}
-            </div>
           </div>
         </div>
+        {guideVisible && (
+          <GuideBoundary onBack={() => setGuideVisible(false)}>
+            <Guide
+              channels={guideChannels}
+              categories={categories}
+              category={category}
+              onCategory={(value) => {
+                setCategory(value);
+                setPage(0);
+              }}
+              onSelect={onPreview}
+              onBack={() => setGuideVisible(false)}
+              onHighlight={highlight}
+            />
+          </GuideBoundary>
+        )}
       </div>
-      {guideVisible && (
-        <Guide channels={channels} programmes={epg} onSelect={onPreview} />
-      )}
-    </>
+    </div>
   );
 }

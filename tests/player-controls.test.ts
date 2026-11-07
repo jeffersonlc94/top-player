@@ -113,3 +113,31 @@ test("legenda ativada não usa modo silencioso que suprime texto na Samsung", ()
     vi.unstubAllGlobals();
   }
 });
+
+test("retângulo AVPlay fica dentro da tela e falha nativa não interrompe a interface", () => {
+  const setDisplayRect = vi.fn();
+  vi.stubGlobal("window", {
+    webapis: { avplay: { getState: () => "PLAYING", setDisplayRect } },
+  });
+  try {
+    const p = new SamsungAvPlayAdapter({
+      initialBuffer: 0,
+      resumeBuffer: 0,
+      live: true,
+      onStatus() {},
+      onEnd() {},
+    });
+    p.setRect({ x: -10, y: -1003, width: 2500, height: 2000 });
+    expect(setDisplayRect).toHaveBeenLastCalledWith(0, 0, 1920, 1080);
+    p.setRect({ x: NaN, y: 0, width: 100, height: 100 });
+    expect(setDisplayRect).toHaveBeenCalledTimes(1);
+    setDisplayRect.mockImplementation(() => {
+      throw Error("native bounds");
+    });
+    expect(() =>
+      p.setRect({ x: 10, y: 20, width: 200, height: 100 }),
+    ).not.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

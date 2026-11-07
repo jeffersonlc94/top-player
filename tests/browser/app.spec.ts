@@ -112,9 +112,11 @@ test("importa M3U e XMLTV, mostra guia e agrupa episódios", async ({
   await expect(page.getByText("3 itens importados")).toBeVisible();
   await page.getByRole("button", { name: "◉ TV ao Vivo", exact: true }).click();
   await page.getByRole("button", { name: /Todos os canais/ }).click();
-  await page.getByRole("button", { name: "Abrir guia de programação" }).click();
+  await page
+    .getByRole("button", { name: "Guia de Programação", exact: true })
+    .click();
   await expect(
-    page.getByRole("heading", { name: "Guia de programação" }),
+    page.getByRole("region", { name: "Guia de Programação" }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: /Programa de teste/ }).first(),
@@ -272,6 +274,64 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   await expect
     .poll(() => page.evaluate(() => (window as any).playerProbe.opens))
     .toBe(2);
+
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { invalidateEpg } = await import("/src/epg/repository.ts" as string);
+    const now = Date.now();
+    await db.epg.bulkPut([
+      {
+        id: "guide-now",
+        sourceId: "test",
+        channel: "channel",
+        channelNames: ["Canal de teste"],
+        title: "Programa atual",
+        start: now - 600000,
+        end: now + 600000,
+      },
+      {
+        id: "guide-next",
+        sourceId: "test",
+        channel: "channel",
+        channelNames: ["Canal de teste"],
+        title: "Programa futuro",
+        description: "Sinopse do programa futuro",
+        start: now + 600000,
+        end: now + 2400000,
+      },
+    ]);
+    invalidateEpg();
+  });
+  await page
+    .getByRole("button", { name: "Guia de Programação", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: /Programa atual/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Programa futuro/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Programa futuro" }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => (window as any).playerProbe.opens)).toBe(2);
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "Programa futuro" }),
+  ).toHaveCount(0);
+  const guideBounds = await page.locator(".interactive-guide").boundingBox();
+  expect(guideBounds!.y + guideBounds!.height).toBeLessThanOrEqual(1080);
+  expect(await page.locator(".guide-row").count()).toBeLessThanOrEqual(8);
+  await page
+    .getByRole("button", { name: "Lista de Canais", exact: true })
+    .click();
+  expect(await page.evaluate(() => (window as any).playerProbe.opens)).toBe(2);
+  expect(
+    await page.evaluate(() =>
+      (window as any).playerProbe.rects.every(
+        (r: number[]) =>
+          r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= 1920 && r[1] + r[3] <= 1080,
+      ),
+    ),
+  ).toBe(true);
 
   await page.getByRole("button", { name: "⛶ Tela cheia", exact: true }).click();
   await expect(page.locator(".player-fullscreen")).toBeVisible();
@@ -1464,4 +1524,79 @@ test("prévia de legenda é compacta e recebe foco ao descer", async ({
   expect(box!.y + box!.height).toBeLessThan(1080);
   await page.keyboard.press("ArrowUp");
   await expect(shadow).toBeFocused();
+});
+
+test("guia virtualiza mil canais e mantém navegação por horário sem abrir vídeo", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
+  await page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    const { useStore } = await import("/src/app/store.ts" as string);
+    await db.sources.put({
+      id: "large-guide",
+      name: "Teste",
+      type: "direct",
+      url: "https://media.example/live.ts",
+      kind: "live",
+      enabled: true,
+      allowHttp: false,
+      interval: 0,
+      updated: Date.now(),
+    });
+    await db.media.bulkPut(
+      Array.from({ length: 1000 }, (_, i) => ({
+        id: "live-" + i,
+        sourceId: "large-guide",
+        externalId: String(i),
+        tvgId: "channel-" + i,
+        title: "Canal " + String(i).padStart(4, "0"),
+        kind: "live",
+        category: "Categoria real",
+        url: "https://media.example/live.ts",
+        added: 0,
+      })),
+    );
+    await useStore.getState().load();
+    (window as any).expectedGuideTitle = useStore
+      .getState()
+      .items.filter((m: any) => m.kind === "live")[25].title;
+  });
+  await page.getByRole("button", { name: "◉ TV ao Vivo", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Guia de Programação", exact: true })
+    .click();
+  await expect(page.locator(".guide-viewport")).toHaveAttribute(
+    "aria-rowcount",
+    "1000",
+  );
+  await expect(page.locator('[data-guide-selected="true"]')).toBeFocused();
+  for (let i = 0; i < 25; i++) await page.keyboard.press("ArrowDown");
+  await expect(page.locator('[data-guide-selected="true"]')).toContainText(
+    await page.evaluate(() => (window as any).expectedGuideTitle),
+  );
+  expect(await page.locator(".guide-row").count()).toBeLessThanOrEqual(8);
+  await expect(page.locator(".guide-track").first()).toContainText(
+    "Sem informações",
+  );
+  const selected = await page.evaluate(
+    () => (window as any).expectedGuideTitle,
+  );
+  await page
+    .getByRole("button", { name: "Próximos horários", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Agora", exact: true }).click();
+  await expect(page.locator('[data-guide-selected="true"]')).toContainText(
+    selected,
+  );
+  await page
+    .getByRole("button", { name: "Lista de Canais", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Guia de Programação", exact: true })
+    .click();
+  await expect(page.locator('[data-guide-selected="true"]')).toContainText(
+    selected,
+  );
 });
