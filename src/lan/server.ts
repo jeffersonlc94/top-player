@@ -54,6 +54,8 @@ export function useTvNetworkServer(enabled: boolean) {
       return;
     }
     let stopped = false;
+    let failedKeys = 0;
+    let retryAt = 0;
     const timeout = setTimeout(() => {
       if (!useTvNetwork.getState().origin) {
         useTvNetwork.setState({
@@ -102,9 +104,25 @@ export function useTvNetworkServer(enabled: boolean) {
         } else if (r.method === "GET" && r.path === "/api/health") {
           body = { app: "TOP PLAYER", version: "1.10.0", server: "tv" };
         } else if (r.path === "/api/pair" && r.method === "POST") {
-          body = pairing.claim(JSON.parse(r.body).token);
-          useTvNetwork.setState({ invitation: null });
-          publishRequests();
+          const { deviceKey } = JSON.parse(r.body);
+          if (retryAt && Date.now() >= retryAt) {
+            failedKeys = 0;
+            retryAt = 0;
+          }
+          if (retryAt) {
+            status = 429;
+            body = { error: "Muitas tentativas. Aguarde um minuto." };
+          } else if (typeof deviceKey !== "string" ||
+                     deviceKey.trim() !== identity.pin) {
+            if (++failedKeys >= 5) retryAt = Date.now() + 60000;
+            status = 403;
+            body = { error: "Device Key incorreta." };
+          } else {
+            const access = pairing.claim(null, true);
+            pairing.approve(access.session, true);
+            failedKeys = 0;
+            body = { session: access.session };
+          }
         } else if (r.path === "/api/pair" && r.method === "GET") {
           const s = pairing.get(token);
           body = { status: s.status, code: s.code };

@@ -14,17 +14,15 @@ export class TvPairing {
     this.expires = Date.now() + 120000;
     return { token: this.invitation, expires: this.expires };
   }
-  claim(token: string) {
+  claim(token: unknown, direct = false) {
     for (const [key, s] of this.sessions)
       if (s.expires < Date.now()) this.sessions.delete(key);
     if (
-      !token ||
-      token !== this.invitation ||
-      Date.now() > this.expires ||
+      (!direct && (!token || token !== this.invitation || Date.now() > this.expires)) ||
       this.sessions.size >= 8
     )
       throw Error("QR Code expirado ou já utilizado.");
-    this.invitation = "";
+    if (!direct) this.invitation = "";
     const session = random(),
       code = String(
         crypto.getRandomValues(new Uint32Array(1))[0] % 10000,

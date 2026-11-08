@@ -29,7 +29,8 @@ const tabs = [
 ];
 export function SettingsScreen({
   initialTab = "Geral",
-}: { initialTab?: string } = {}) {
+  tmdbStatus = "",
+}: { initialTab?: string; tmdbStatus?: string } = {}) {
   const {
     settings,
     sources,
@@ -167,6 +168,7 @@ export function SettingsScreen({
               <label>
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={settings.restoreSection}
                   onChange={(e) => save({ restoreSection: e.target.checked })}
                 />{" "}
@@ -236,6 +238,7 @@ export function SettingsScreen({
               <label>
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={settings.probeLanguages}
                   onChange={(e) => save({ probeLanguages: e.target.checked })}
                 />{" "}
@@ -333,6 +336,7 @@ export function SettingsScreen({
               <label>
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={settings.retry}
                   onChange={(e) => save({ retry: e.target.checked })}
                 />{" "}
@@ -341,6 +345,7 @@ export function SettingsScreen({
               <label>
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={settings.autoNext}
                   onChange={(e) => save({ autoNext: e.target.checked })}
                 />{" "}
@@ -354,6 +359,7 @@ export function SettingsScreen({
               <label>
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={settings.subtitles.enabled}
                   onChange={(e) => subtitle({ enabled: e.target.checked })}
                 />{" "}
@@ -442,6 +448,7 @@ export function SettingsScreen({
                 <label key={key}>
                   <input
                     type="checkbox"
+                    role="switch"
                     checked={settings.subtitles[key]}
                     onChange={(e) => subtitle({ [key]: e.target.checked })}
                   />{" "}
@@ -608,6 +615,7 @@ export function SettingsScreen({
               <label>
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={settings.gatewayEnabled}
                   onChange={(e) => save({ gatewayEnabled: e.target.checked })}
                 />{" "}
@@ -675,6 +683,8 @@ export function SettingsScreen({
                     </dd>
                     <dt>Identificador</dt>
                     <dd>{identity.id}</dd>
+                    <dt>Device Key</dt>
+                    <dd>{identity.pin}</dd>
                   </dl>
                   <p>
                     O QR Code aponta para o endereço desta TV na rede local. O
@@ -791,10 +801,11 @@ export function SettingsScreen({
               <label>
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={settings.tmdbEnabled}
                   onChange={(e) => save({ tmdbEnabled: e.target.checked })}
                 />{" "}
-                Permitir pesquisa de metadados no TMDB
+                Sincronizar filmes e séries com o TMDB
               </label>
               <label>
                 Token de leitura TMDB (Bearer)
@@ -804,9 +815,10 @@ export function SettingsScreen({
                   onChange={(e) => save({ tmdbToken: e.target.value })}
                 />
               </label>
+              {tmdbStatus && <p role="status">{tmdbStatus}</p>}
               <p>
-                Os metadados da sua fonte têm prioridade. A pesquisa externa só
-                ocorre por ação nos detalhes do conteúdo. Este produto usa a API
+                Quando ativado, o TMDB tem prioridade nos títulos encontrados.
+                Desative para voltar aos dados da lista. Este produto usa a API
                 TMDB, mas não é endossado ou certificado pelo TMDB.
               </p>
               <a

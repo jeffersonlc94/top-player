@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 const colors = [
   "#ef3340",
   "#ff8844",
@@ -20,6 +20,14 @@ export function ColorPicker({
 }) {
   const [draft, setDraft] = useState(value),
     [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const applyButton = useRef<HTMLButtonElement>(null);
+  const previousDraft = useRef(draft);
+  useLayoutEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
   return (
     <div className="color-picker">
       <span className="field-title">{label}</span>
@@ -40,14 +48,46 @@ export function ColorPicker({
         ))}
       </div>
       <div className="actions">
-        <input
-          aria-label={`${label} hexadecimal`}
-          value={draft}
-          maxLength={7}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="#ef3340"
-        />
+        {editing ? (
+          <input
+            ref={input}
+            aria-label={`${label} hexadecimal`}
+            value={draft}
+            maxLength={7}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => setEditing(false)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.stopPropagation();
+                applyButton.current?.focus();
+              } else if (e.key === "Escape" || e.keyCode === 10009) {
+                e.preventDefault();
+                e.stopPropagation();
+                setDraft(previousDraft.current);
+                setEditing(false);
+                requestAnimationFrame(() => editButton.current?.focus());
+              }
+            }}
+            placeholder="#ef3340"
+          />
+        ) : (
+          <button
+            ref={editButton}
+            className="color-edit"
+            type="button"
+            aria-label={`Editar ${label.toLowerCase()}: ${draft}`}
+            onClick={() => {
+              previousDraft.current = draft;
+              setEditing(true);
+            }}
+          >
+            {draft || "#ef3340"}
+          </button>
+        )}
         <button
+          ref={applyButton}
           type="button"
           onClick={() => {
             if (/^#[0-9a-f]{6}$/i.test(draft)) {

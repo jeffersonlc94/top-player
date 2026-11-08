@@ -11,10 +11,16 @@ export function useAutomaticMetadata(items: Media[], enabled = true) {
     if (!enabled) return;
     let cancelled = false;
     const run = async () => {
+      const missingSeriesCover = (item: Media) =>
+        item.kind === "series" && !item.image;
+      const prioritized = [
+        ...items.filter(missingSeriesCover),
+        ...items.filter((item) => !missingSeriesCover(item)),
+      ];
       const changes: { item: Media; changes: Partial<Media> }[] = [];
-      for (let offset = 0; offset < items.length && !cancelled; offset += 2) {
+      for (let offset = 0; offset < prioritized.length && !cancelled; offset += 2) {
         await Promise.all(
-          items.slice(offset, offset + 2).map(async (item) => {
+          prioritized.slice(offset, offset + 2).map(async (item) => {
             const current = useStore.getState();
             const source = current.sources.find((s) => s.id === item.sourceId);
             if (
@@ -25,6 +31,7 @@ export function useAutomaticMetadata(items: Media[], enabled = true) {
               pending.has(item.id) ||
               (item.metadataSource === "provider" &&
                 !!item.description &&
+                !missingSeriesCover(item) &&
                 Date.now() - (item.metadataChecked || 0) < 3600000) ||
               Date.now() - (attempted.get(item.id) || 0) < 300000
             )
@@ -46,7 +53,9 @@ export function useAutomaticMetadata(items: Media[], enabled = true) {
             }
           }),
         );
-        if (changes.length >= 12)
+        if (changes.length >= 12 || changes.some(({ item, changes }) =>
+          missingSeriesCover(item) && !!changes.image,
+        ))
           await useStore.getState().enrich(changes.splice(0));
         await new Promise((r) => setTimeout(r, 150));
       }

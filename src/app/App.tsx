@@ -1,5 +1,7 @@
 import { useTvNetworkServer } from "../lan/server";
 import { useCatalogArtwork } from "../services/catalogArtwork";
+import { useTmdbSync, withTmdb } from "../services/tmdbSync";
+import { prefetchImages } from "../cache/images";
 import { Icon } from "../components/Icon";
 import { HomeHero } from "../components/HomeHero";
 import { useShallow } from "zustand/react/shallow";
@@ -9,6 +11,7 @@ import { useStore } from "./store";
 import { SettingsScreen } from "../screens/Settings";
 import { LiveTV } from "../screens/LiveTV";
 import { Catalog } from "../screens/Catalog";
+import { Search } from "../screens/Search";
 import { Details } from "../screens/Details";
 import { Player } from "../screens/Player";
 import { Keyboard } from "../components/Keyboard";
@@ -69,7 +72,8 @@ export function App() {
     [notice, setNotice] = useState(""),
     [loaded, setLoaded] = useState(false);
   useTvNetworkServer(settingsReady && settings.tvNetworkEnabled);
-  useCatalogArtwork(settingsReady && !busy && !playing, section);
+  useCatalogArtwork(settingsReady && !catalogLoading && !busy && !playing, section);
+  const tmdbStatus = useTmdbSync(loaded && !catalogLoading && !busy, settings.tmdbEnabled, settings.tmdbToken);
   const previous = useRef<HTMLElement | null>(null),
     liveRows = useRef<Media[]>([]),
     previousChannel = useRef<Media | null>(null),
@@ -78,14 +82,31 @@ export function App() {
     const enabled = new Set(sources.filter((s) => s.enabled).map((s) => s.id));
     return items.filter(
       (m) => enabled.has(m.sourceId) && !(m.kind === "live" && !m.url),
-    );
-  }, [items, sources]);
+    ).map((item) => withTmdb(item, settings.tmdbEnabled));
+  }, [items, sources, settings.tmdbEnabled]);
+  useEffect(() => {
+    if (catalogLoading && visible.some((item) => !item.episode)) setLoaded(true);
+  }, [catalogLoading, visible]);
   const movies = useMemo(
       () => visible.filter((m) => m.kind === "movie"),
       [visible],
     ),
     series = useMemo(
-      () => visible.filter((m) => m.kind === "series"),
+      () => {
+        const entries = visible.filter((m) => m.kind === "series");
+        const episodeCovers = new Map<string, string>();
+        for (const entry of entries) {
+          if (entry.episode && entry.seriesId && entry.image &&
+              !episodeCovers.has(entry.seriesId)) {
+            episodeCovers.set(entry.seriesId, entry.image);
+          }
+        }
+        return entries.map((entry) => {
+          if (entry.episode || entry.image) return entry;
+          const image = episodeCovers.get(entry.seriesId || entry.id);
+          return image ? { ...entry, image } : entry;
+        });
+      },
       [visible],
     ),
     live = useMemo(() => visible.filter((m) => m.kind === "live"), [visible]),
@@ -95,13 +116,43 @@ export function App() {
         visible
           .filter((m) => m.kind !== "live" && m.position && !m.watched)
           .sort((a, b) => (b.lastWatched || 0) - (a.lastWatched || 0))
-          .slice(0, 12),
-      [visible],
+          .slice(0, 12)
+          .map((item) => {
+            if (item.kind !== "series" || !item.episode) return item;
+            const parent = series.find(
+              (candidate) =>
+                !candidate.episode &&
+                candidate.sourceId === item.sourceId &&
+                (item.seriesId
+                  ? (candidate.seriesId || candidate.id) === item.seriesId
+                  : candidate.title === item.series &&
+                    candidate.category === item.category),
+            );
+            return { ...item, image: parent?.image };
+          }),
+      [visible, series],
     );
   const recentMovies = useMemo(
     () => [...movies].sort((a, b) => b.added - a.added).slice(0, 12),
     [movies],
   );
+  useEffect(() => {
+    if (!loaded || catalogLoading) return;
+    const controller = new AbortController();
+    const state = useStore.getState();
+    const enabled = new Set(state.sources.filter((source) => source.enabled).map((source) => source.id));
+    const covers = state.items
+      .filter((item) => item.kind === "series" && !item.episode && enabled.has(item.sourceId))
+      .sort((a, b) => b.added - a.added)
+      .slice(0, 36)
+      .flatMap((item) => item.image && /^https?:\/\//i.test(item.image) ? [item.image] : []);
+    void prefetchImages(
+      [...new Set(covers)],
+      controller.signal,
+      Math.min(state.settings.cacheMB * 0.25, 8) * 1048576,
+    );
+    return () => controller.abort();
+  }, [loaded, catalogLoading]);
   const recentSeries = useMemo(
     () =>
       series
@@ -116,13 +167,14 @@ export function App() {
       try {
         const source = await receiveProvisioning();
         await load();
-        setLoaded(true);
         const current = useStore.getState();
         if (current.settings.restoreSection)
           setSection(current.settings.lastSection);
         const initial =
           source || current.sources.find((s) => s.enabled && !s.updated);
+        if (!initial || current.items.length) setLoaded(true);
         if (initial) await refresh(initial);
+        setLoaded(true);
         if (source) {
           const state = useStore.getState();
           await provisioningReceipt(import.meta.env.VITE_SETUP_URL, {
@@ -150,7 +202,9 @@ export function App() {
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.accent, settings.theme, settingsReady]);
   useEffect(() => {
-    navRef.current?.querySelector<HTMLElement>("button")?.focus();
+    if (loaded) navRef.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [loaded]);
+  useEffect(() => {
     const attempts = new Map<string, number>();
     const t = setInterval(() => {
       const state = useStore.getState();
@@ -259,8 +313,9 @@ export function App() {
       );
     }
   };
-  const nextEpisode = () => {
-    if (!playing) return;
+  const upcomingEpisode = useMemo(() => {
+    if (!playing || playing.item.kind !== "series" || !playing.item.episode)
+      return;
     const rows = series
       .filter(
         (m) =>
@@ -278,7 +333,10 @@ export function App() {
           (a.episode || 0) - (b.episode || 0),
       );
     const index = rows.findIndex((m) => m.id === playing.item.id);
-    if (index >= 0 && rows[index + 1]) play(rows[index + 1], 0);
+    return index >= 0 ? rows[index + 1] : undefined;
+  }, [playing, series]);
+  const nextEpisode = () => {
+    if (upcomingEpisode) play(upcomingEpisode, 0);
     else stop();
   };
   const row = (title: string, rows: Media[]) =>
@@ -292,6 +350,15 @@ export function App() {
         </div>
       </section>
     ) : null;
+  if (!loaded) {
+    return (
+      <div className="startup-screen" role="status">
+        <strong>TOP PLAYER</strong>
+        <span className="startup-spinner" aria-hidden="true" />
+        <span>Carregando sua biblioteca…</span>
+      </div>
+    );
+  }
   return (
     <div
       className={`shell ${["TV ao Vivo", "Filmes", "Séries", "Favoritos", "Pesquisar", "Configurações"].includes(section) ? "immersive-section" : ""} section-${section === "TV ao Vivo" ? "live" : "library"}`}
@@ -338,11 +405,6 @@ export function App() {
             TOP PLAYER <b>TV</b>
           </span>
         </div>
-        {!loaded && !items.length && (
-          <p role="status" className="startup-status">
-            Carregando sua biblioteca local…
-          </p>
-        )}
         {section === "Início" && (
           <>
             <div className="home-shortcuts">
@@ -442,16 +504,10 @@ export function App() {
           />
         )}
         {section === "Pesquisar" && (
-          <Catalog
-            key="search"
-            title="Pesquisar"
-            items={visible}
-            onSelect={select}
-            searchable
-          />
+          <Search items={visible} onSelect={select} />
         )}
         {section === "Configurações" && (
-          <SettingsScreen key={settingsTab} initialTab={settingsTab} />
+          <SettingsScreen key={settingsTab} initialTab={settingsTab} tmdbStatus={tmdbStatus} />
         )}
         <footer role="status">
           {busy || catalogLoading ? "◌ " : ""}
@@ -490,6 +546,7 @@ export function App() {
           }}
           onChannel={channel}
           onNext={nextEpisode}
+          upcomingEpisode={upcomingEpisode}
         />
       )}
       {playing?.item.kind === "live" &&

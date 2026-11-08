@@ -220,6 +220,7 @@ export function SourceSettings() {
             <label>
               <input
                 type="checkbox"
+                role="switch"
                 checked={form.allowHttp}
                 onChange={(e) => field("allowHttp", e.target.checked)}
               />{" "}
@@ -229,6 +230,7 @@ export function SourceSettings() {
             <label>
               <input
                 type="checkbox"
+                role="switch"
                 checked={form.gateway || false}
                 onChange={(e) => field("gateway", e.target.checked)}
               />{" "}

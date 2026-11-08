@@ -5,13 +5,12 @@ import type { Media } from "../models";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
 import { PosterImage } from "../components/PosterImage";
+import { withTmdb } from "../services/tmdbSync";
 
 import {
   supportsMetadata,
   sourceEpisodes,
   sourceMetadata,
-  searchMetadata,
-  tmdbDetails,
 } from "../services/metadata";
 import { nowNext } from "../epg/xmltv";
 import { formatsFor, formatLabels } from "../player/formats";
@@ -25,11 +24,10 @@ export function Details({
   onPlay: (m: Media, start?: number) => void;
 }) {
   const { items, sources, settings, epg, patch } = useStore();
-  const latest = items.find((m) => m.id === item.id) || item;
+  const latest = withTmdb(items.find((m) => m.id === item.id) || item, settings.tmdbEnabled);
   const [episodePage, setEpisodePage] = useState(0);
   const [season, setSeason] = useState(latest.season || 1),
     [notice, setNotice] = useState(""),
-    [candidates, setCandidates] = useState<any[]>([]),
     [busy, setBusy] = useState(false);
   const related = useMemo(
     () =>
@@ -57,6 +55,15 @@ export function Details({
       latest.category,
     ],
   );
+  const episodeImageCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const episode of related) {
+      if (episode.image) {
+        counts.set(episode.image, (counts.get(episode.image) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [related]);
   const source = sources.find((s) => s.id === latest.sourceId);
   useEffect(() => {
     if (
@@ -356,7 +363,7 @@ export function Details({
                     .map((m) => (
                       <div className="episode" key={m.id}>
                         <div className="episode-summary">
-                          {m.image && (
+                          {m.image && episodeImageCounts.get(m.image) === 1 && (
                             <div className="episode-image">
                               <PosterImage url={m.image} />
                             </div>
@@ -473,54 +480,7 @@ export function Details({
                     Atualizar detalhes da fonte
                   </button>
                 )}
-                {settings.tmdbEnabled && (
-                  <button
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      try {
-                        setCandidates(await searchMetadata(latest, settings));
-                        setNotice(
-                          "Escolha a correspondência correta. Nenhum título é associado automaticamente.",
-                        );
-                      } catch (error) {
-                        setNotice(
-                          error instanceof Error
-                            ? error.message
-                            : "Pesquisa indisponível",
-                        );
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    Pesquisar metadados no TMDB
-                  </button>
-                )}
               </div>
-              {candidates.map((c) => (
-                <button
-                  className="metadata-candidate"
-                  key={c.id}
-                  onClick={async () => {
-                    try {
-                      const info = await tmdbDetails(c.id, c.type, settings);
-                      const changes = Object.fromEntries(
-                        Object.entries(info).filter(
-                          ([key]) => !latest[key as keyof Media],
-                        ),
-                      );
-                      await save(changes);
-                      setCandidates([]);
-                      setNotice("Metadados adicionais associados.");
-                    } catch {
-                      setNotice("Não foi possível carregar os metadados.");
-                    }
-                  }}
-                >
-                  {c.title} {c.year}
-                </button>
-              ))}
             </section>
           )}
           <p role="status">{notice}</p>

@@ -105,6 +105,7 @@ const hasPersonal = (m: Media) =>
     m.watched ||
     m.customized ||
     m.artworkChecked ||
+    m.tmdb ||
     m.metadataChecked
   );
 async function mediaBatches(visit: (batch: Media[]) => void) {
@@ -130,7 +131,18 @@ export async function loadCatalog(
     items.set(m.id, normalizeMedia(m, sources.get(m.sourceId)));
   if (items.size) onBatch?.([...items.values()], false);
   const keys = await db.catalog.toCollection().primaryKeys();
+  // The M3U importer appends series cards after the episode records.
+  const lastChunks = new Map<string, string>();
   for (const key of keys) {
+    const separator = key.lastIndexOf(":");
+    const source = key.slice(0, separator);
+    if (sources.get(source)?.type !== "m3u") continue;
+    const previous = lastChunks.get(source);
+    if (!previous || Number(key.slice(separator + 1)) > Number(previous.slice(separator + 1)))
+      lastChunks.set(source, key);
+  }
+  const priority = new Set(lastChunks.values());
+  for (const key of [...priority, ...keys.filter((key) => !priority.has(key))]) {
     const chunk = await db.catalog.get(key);
     if (!chunk) continue;
     for (const original of await measured("catalog.decode", () =>
@@ -151,6 +163,7 @@ export async function loadCatalog(
               url: base.url || personal.url,
               metadataChecked: personal.metadataChecked,
               artworkChecked: personal.artworkChecked,
+              tmdb: personal.tmdb,
               metadataSource: personal.metadataSource,
               trailer: personal.trailer || base.trailer,
               image:
@@ -263,6 +276,7 @@ export async function replaceCatalog(
         });
       }
       Object.assign(current, {
+        tmdb: old.tmdb,
         favorite: old.favorite ?? current.favorite,
         position: old.position ?? current.position,
         lastWatched: old.lastWatched ?? current.lastWatched,

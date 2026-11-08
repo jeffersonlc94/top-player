@@ -51,7 +51,10 @@ function persistMedia(m: Media, p: Partial<Media>) {
     .catch(() => {})
     .then(async () => {
       const previous = await db.media.get(m.id);
-      const next = { ...m, ...previous, ...p };
+      const original = m.tmdb
+        ? useStore.getState().items.find((item) => item.id === m.id) || m
+        : m;
+      const next = { ...original, ...previous, ...p };
       await db.media.put(next);
       return next;
     });
@@ -312,6 +315,7 @@ export const useStore = create<State>((set, get) => ({
       set({ items: get().items.map((i) => (i.id === m.id ? next : i)) });
   },
   enrich: async (changes) => {
+    const originals = new Map(get().items.map((item) => [item.id, item]));
     const saved: Media[] = [];
     for (let offset = 0; offset < changes.length; offset += 100) {
       const batch = changes.slice(offset, offset + 100);
@@ -323,7 +327,7 @@ export const useStore = create<State>((set, get) => ({
           batch.map(({ item }) => item.id),
         );
         const rows = batch.map(({ item, changes }, i) => ({
-          ...item,
+          ...(originals.get(item.id) || item),
           ...previous[i],
           ...changes,
         }));

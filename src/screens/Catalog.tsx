@@ -24,6 +24,7 @@ export function Catalog({
       return {};
     }
   }, [title]);
+  const showCategoriesButton = title !== "Filmes" && title !== "Séries";
   const [category, setCategory] = useState<string>(saved.category || "Todas"),
     [mode, setMode] = useState<string>(saved.mode || "all"),
     [sort, setSort] = useState<string>(saved.sort || "recent"),
@@ -32,7 +33,9 @@ export function Catalog({
     [page, setPage] = useState<number>(saved.page || 0),
     [categoryPage, setCategoryPage] = useState<number>(saved.categoryPage || 0),
     [kind, setKind] = useState<Kind | "all">(saved.kind || "all"),
-    [expanded, setExpanded] = useState(saved.expanded !== false),
+    [expanded, setExpanded] = useState(
+      title === "Favoritos" || !showCategoriesButton || saved.expanded !== false,
+    ),
     [searchOpen, setSearchOpen] = useState(
       title === "Pesquisar" || !!saved.query,
     ),
@@ -127,6 +130,7 @@ export function Catalog({
     [scope, mode],
   );
   const hints = useStore((s) => s.categoryHints);
+  const catalogLoading = useStore((s) => s.catalogLoading);
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
     for (const m of scope) {
@@ -177,15 +181,52 @@ export function Catalog({
     setCategory(name);
     setMode(nextMode);
     setPage(0);
-    setExpanded(false);
     requestAnimationFrame(() =>
       root.current?.querySelector<HTMLElement>(".card")?.focus(),
     );
   };
+  const searchButton = (
+    <button
+      aria-expanded={searchOpen}
+      onClick={() => {
+        setSearchOpen((open) => !open);
+        requestAnimationFrame(() =>
+          root.current
+            ?.querySelector<HTMLInputElement>(".compact-search input")
+            ?.focus(),
+        );
+      }}
+    >
+      ⌕ Pesquisar
+    </button>
+  );
   const effectivePage = Math.min(
     page,
     Math.max(0, Math.ceil(rows.length / 36) - 1),
   );
+  const continuous = !showCategoriesButton;
+  const [visibleCount, setVisibleCount] = useState(36);
+  const loadMore = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setVisibleCount(36);
+  }, [category, mode, search, sort]);
+  useEffect(() => {
+    const target = loadMore.current;
+    if (!continuous || !target || visibleCount >= rows.length) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          observer.disconnect();
+          setVisibleCount((count) => Math.min(count + 36, rows.length));
+        }
+      },
+      { rootMargin: "400px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [continuous, visibleCount, rows.length, category, mode, search, sort]);
+  const visibleStart = continuous ? 0 : effectivePage * 36;
+  const visibleEnd = continuous ? visibleCount : (effectivePage + 1) * 36;
   const artwork = useMemo(
     () => rows.slice(effectivePage * 36, (effectivePage + 2) * 36),
     [rows, effectivePage],
@@ -222,7 +263,6 @@ export function Catalog({
   }, []);
   useAutomaticMetadata(
     rows.slice(effectivePage * 36, (effectivePage + 1) * 36),
-    !expanded,
   );
   return (
     <div
@@ -258,24 +298,23 @@ export function Catalog({
       }}
     >
       {expanded && (
-        <aside className="catalog-categories surface">
-          <h2>Categorias</h2>
-          {[
-            ["Todas", "all", "Todos"],
-            ["Todas", "continue", "Continuar assistindo"],
-            ["Todas", "favorites", "★ Favoritos"],
-            ["Todas", "recent", "Adicionados recentemente"],
-          ].map(([name, key, label]) => (
-            <button
-              key={key}
-              aria-pressed={category === name && mode === key}
-              onClick={() => choose(name, key)}
-            >
-              {label}
-              {key === "all" && <b>{scope.filter((m) => !m.episode).length}</b>}
-            </button>
-          ))}
+        <aside className={continuous ? "catalog-categories catalog-sidebar-full surface" : "catalog-categories surface"}>
+          {showCategoriesButton ? <h2>Categorias</h2> : searchButton}
           <div className="category-scroll">
+            {(categoryPage === 0 ? [
+              ["Todas", "all", "Todos"],
+              ["Todas", "continue", "Continuar assistindo"],
+              ["Todas", "favorites", "★ Favoritos"],
+            ] : []).map(([name, key, label]) => (
+              <button
+                key={key}
+                aria-pressed={category === name && mode === key}
+                onClick={() => choose(name, key)}
+              >
+                {label}
+                {key === "all" && <b>{scope.filter((m) => !m.episode).length}</b>}
+              </button>
+            ))}
             {categories
               .slice(categoryPage * 40, (categoryPage + 1) * 40)
               .map(([name, count]) => (
@@ -312,7 +351,9 @@ export function Catalog({
       <div className="catalog-content">
         <div className="catalog-header">
           <div className="catalog-toolbar">
-            <button onClick={openCategories}>☷ Categorias</button>
+            {showCategoriesButton && title !== "Favoritos" && (
+              <button onClick={openCategories}>☷ Categorias</button>
+            )}
             <div>
               <span className="eyebrow">{title.toUpperCase()}</span>
               <h1>
@@ -327,19 +368,7 @@ export function Catalog({
               <small>{rows.length.toLocaleString("pt-BR")} títulos</small>
             </div>
             <div className="actions">
-              <button
-                aria-expanded={searchOpen}
-                onClick={() => {
-                  setSearchOpen((v) => !v);
-                  requestAnimationFrame(() =>
-                    root.current
-                      ?.querySelector<HTMLInputElement>(".compact-search input")
-                      ?.focus(),
-                  );
-                }}
-              >
-                ⌕ Pesquisar
-              </button>
+              {showCategoriesButton && searchButton}
               {searchable && (
                 <TVSelect
                   aria-label="Tipo de conteúdo"
@@ -385,18 +414,23 @@ export function Catalog({
         {rows.length ? (
           <div className="cards">
             {rows
-              .slice(effectivePage * 36, (effectivePage + 1) * 36)
+              .slice(visibleStart, visibleEnd)
               .map((m) => (
                 <MediaCard key={m.id} item={m} onSelect={onSelect} />
               ))}
           </div>
         ) : (
           <div className="empty">
-            <h2>Nenhum título nesta seleção</h2>
-            <p>Altere a categoria, a pesquisa ou atualize suas fontes.</p>
+            <h2>{catalogLoading ? "Carregando títulos…" : "Nenhum título nesta seleção"}</h2>
+            {!catalogLoading && (
+              <p>Altere a categoria, a pesquisa ou atualize suas fontes.</p>
+            )}
           </div>
         )}
-        {rows.length > 36 && (
+        {continuous && visibleCount < rows.length && (
+          <div ref={loadMore} aria-hidden="true" />
+        )}
+        {!continuous && rows.length > 36 && (
           <div className="actions pagination">
             <button
               disabled={!effectivePage}

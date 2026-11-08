@@ -10,6 +10,18 @@ import { importReport } from "./diagnostics";
 import { identifyFormat } from "../player/formats";
 import type { Media, Source } from "../models";
 import { validUrl } from "../security/urls";
+
+function playlistArtwork(meta: Record<string, string>, base: string) {
+  for (const field of ["tvg-logo", "cover", "logo", "poster"]) {
+    const value = meta[field]?.trim();
+    if (!value) continue;
+    try {
+      const url = new URL(value, base);
+      if (/^https?:$/.test(url.protocol) && !url.username && !url.password)
+        return url.href;
+    } catch {}
+  }
+}
 export function attributes(line: string) {
   return Object.fromEntries(
     [...line.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [
@@ -151,7 +163,7 @@ export async function parseM3U(
             ? retainedMeta
             : undefined,
           url,
-          image: meta["tvg-logo"],
+          image: playlistArtwork(meta, source.url),
           description:
             meta["description"] || meta["plot"] || meta["tvg-description"],
           year: meta["year"] || meta["release-date"]?.slice(0, 4),
@@ -190,7 +202,10 @@ export async function parseM3U(
     if (m.series && m.episode) {
       await cooperate();
       const id = m.seriesId!;
-      if (!out.has(id))
+      const existing = out.get(id);
+      if (existing) {
+        if (!existing.image && m.image) existing.image = m.image;
+      } else
         out.set(id, {
           id,
           sourceId: source.id,

@@ -1,4 +1,3 @@
-import { useWholeRows } from "../navigation/useWholeRows";
 import { flushSync } from "react-dom";
 import { shortEpg } from "../epg/short";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -45,7 +44,7 @@ export function LiveTV({
     [searchOpen, setSearchOpen] = useState(false),
     [query, setQuery] = useState<string>(saved.query || ""),
     [page, setPage] = useState<number>(saved.page || 0),
-    [categoryPage, setCategoryPage] = useState<number>(saved.categoryPage || 0),
+    [categoryQuery, setCategoryQuery] = useState(""),
     [selectedId, setSelectedId] = useState<string>(saved.selectedId || ""),
     [guideVisible, setGuideVisible] = useState(saved.mode === "guide"),
     [highlighted, setHighlighted] = useState<{
@@ -133,7 +132,6 @@ export function LiveTV({
         category,
         query,
         page,
-        categoryPage,
         selectedId,
         mode: guideVisible ? "guide" : "list",
       }),
@@ -143,7 +141,6 @@ export function LiveTV({
     category,
     query,
     page,
-    categoryPage,
     selectedId,
     guideVisible,
   ]);
@@ -159,6 +156,13 @@ export function LiveTV({
     const back = (e: Event) => {
       if (guideVisible) {
         e.preventDefault();
+        const guideCategory = root.current?.querySelector<HTMLElement>(
+          '[aria-label="Categoria do guia"]',
+        );
+        if (guideCategory && document.activeElement !== guideCategory) {
+          guideCategory.focus();
+          return;
+        }
         setGuideVisible(false);
         requestAnimationFrame(() =>
           root.current?.querySelector<HTMLElement>(".live-channel")?.focus(),
@@ -201,7 +205,6 @@ export function LiveTV({
       }
     });
   }, []);
-  useWholeRows(root, `${categoriesOpen}:${categoryPage}:${categories.length}`);
   const choose = (value: string) => {
     setCategory(value);
     setPage(0);
@@ -280,22 +283,27 @@ export function LiveTV({
         <div className="live-left surface">
           {categoriesOpen ? (
             <div className="live-categories">
-              <h1>Categorias</h1>
-              <button
-                aria-pressed={category === "Todas"}
-                onClick={() => choose("Todas")}
-              >
-                Todos os canais <b>{items.length}</b>
-              </button>
-              <button
-                aria-pressed={category === "★ Favoritos"}
-                onClick={() => choose("★ Favoritos")}
-              >
-                ★ Favoritos <b>{items.filter((m) => m.favorite).length}</b>
-              </button>
+              <input
+                aria-label="Pesquisar categorias"
+                placeholder="Pesquisar categorias…"
+                value={categoryQuery}
+                onChange={(event) => setCategoryQuery(event.target.value)}
+              />
               <div className="live-scroll">
+                <button
+                  aria-pressed={category === "Todas"}
+                  onClick={() => choose("Todas")}
+                >
+                  Todos os canais <b>{items.length}</b>
+                </button>
+                <button
+                  aria-pressed={category === "★ Favoritos"}
+                  onClick={() => choose("★ Favoritos")}
+                >
+                  ★ Favoritos <b>{items.filter((m) => m.favorite).length}</b>
+                </button>
                 {categories
-                  .slice(categoryPage * 40, (categoryPage + 1) * 40)
+                  .filter(([name]) => name.toLowerCase().includes(categoryQuery.trim().toLowerCase()))
                   .map(([name, count]) => (
                     <button
                       key={name}
@@ -307,24 +315,6 @@ export function LiveTV({
                     </button>
                   ))}
               </div>
-              {categories.length > 40 && (
-                <div className="actions">
-                  <button
-                    aria-label="Categorias anteriores"
-                    disabled={!categoryPage}
-                    onClick={() => setCategoryPage((p) => p - 1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    aria-label="Próximas categorias"
-                    disabled={(categoryPage + 1) * 40 >= categories.length}
-                    onClick={() => setCategoryPage((p) => p + 1)}
-                  >
-                    ↓
-                  </button>
-                </div>
-              )}
             </div>
           ) : (
             <div className="live-channels">
@@ -563,7 +553,10 @@ export function LiveTV({
                 setCategory(value);
                 setPage(0);
               }}
-              onSelect={onPreview}
+              onSelect={(media) => {
+                if (playingId === media.id) onFullscreen();
+                else onPreview(media);
+              }}
               onBack={() => setGuideVisible(false)}
               onHighlight={highlight}
             />

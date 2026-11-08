@@ -31,6 +31,7 @@ export function TvNetworkPairing() {
       <label>
         <input
           type="checkbox"
+          role="switch"
           checked={enabled}
           onChange={(e) =>
             void useStore.getState().configure({

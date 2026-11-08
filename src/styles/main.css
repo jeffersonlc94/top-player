@@ -148,9 +148,11 @@ small {
 }
 nav {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
 }
 nav button {
+  min-width: 0;
   background: transparent;
   border-color: transparent;
   text-align: left;
@@ -159,9 +161,10 @@ nav button {
   gap: 0.65rem;
   padding: 0.65rem 0.55rem;
   font-size: 0.96rem;
-  white-space: nowrap;
+  white-space: normal;
 }
 nav button > span {
+  flex-shrink: 0;
   font-size: 1.2rem;
   width: 1.2rem;
   text-align: center;
@@ -446,6 +449,17 @@ progress {
 }
 .catalog-content {
   min-width: 0;
+}
+.title-search-controls {
+  display: grid;
+  gap: 0.8rem;
+  padding: 1rem;
+}
+.title-search-controls h1 {
+  margin: 0;
+}
+.title-search-controls input {
+  width: 100%;
 }
 .catalog-heading {
   display: flex;
@@ -776,9 +790,11 @@ label.field {
   box-shadow: 0 0 0 3px #fff;
   border-color: #000;
 }
-.color-picker input {
+.color-picker input,
+.color-picker .color-edit {
   width: 10rem;
   font-family: monospace;
+  text-align: left;
 }
 .buffer-field {
   display: flex;
@@ -976,6 +992,16 @@ label.field {
 }
 .av-object {
   z-index: 0;
+}
+.player-next-episode {
+  position: absolute;
+  z-index: 2;
+  top: 2rem;
+  right: 2rem;
+  display: grid;
+  gap: 0.5rem;
+  max-width: 20rem;
+  padding: 0.75rem;
 }
 .player-controls {
   position: absolute;
@@ -1418,6 +1444,17 @@ input[type="file"] {
   min-height: 0;
   flex: 1;
 }
+.live-screen.live-two-stage:not(.live-mode-guide) {
+  height: auto;
+  min-height: calc(100vh - 4.2rem);
+}
+.live-two-stage:not(.live-mode-guide) > .live-left {
+  height: calc(100vh - 4.2rem);
+}
+.live-two-stage:not(.live-mode-guide) .live-program {
+  overflow: visible;
+  flex: 1 0 auto;
+}
 .live-program h2 {
   font-size: 1.05rem;
   margin: 0.1rem 0;
@@ -1806,13 +1843,11 @@ input[type="file"] {
   min-width: 0;
 }
 .series-details {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
   height: 90vh;
+  scroll-padding: 1rem;
 }
 .series-details .details-header {
-  flex: 0 0 auto;
   padding-bottom: 0.7rem;
   border-bottom: 1px solid #484951;
 }
@@ -1827,14 +1862,6 @@ input[type="file"] {
 .series-details .details-top p {
   font-size: 0.8rem;
   margin: 0.3rem 0;
-  max-height: 2.7rem;
-  overflow: hidden;
-}
-.series-details .details-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 0.5rem;
 }
 .series-details .details-body > section:first-child {
   border-top: 0;
@@ -2009,16 +2036,16 @@ input[type="checkbox"],
 .settings-content input[type="checkbox"] {
   appearance: none;
   -webkit-appearance: none;
-  display: inline-grid;
-  place-content: center;
-  flex: 0 0 1.3rem;
-  width: 1.3rem;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 2.5rem;
+  width: 2.5rem;
   height: 1.3rem;
   min-height: 0;
   padding: 0;
   margin: 0;
   border: 2px solid #747682;
-  border-radius: 6px;
+  border-radius: 999px;
   vertical-align: middle;
   cursor: pointer;
   background: #202129;
@@ -2027,12 +2054,16 @@ input[type="checkbox"]:checked {
   background: var(--accent);
   border-color: var(--accent);
 }
+input[type="checkbox"]::after {
+  content: "";
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-left: 0.12rem;
+  border-radius: 50%;
+  background: #fff;
+}
 input[type="checkbox"]:checked::after {
-  content: "✓";
-  font-size: 1rem;
-  font-weight: 800;
-  line-height: 1;
-  color: #101116;
+  transform: translateX(1.12rem);
 }
 input[type="checkbox"]:focus-visible {
   outline: 3px solid white;
@@ -2121,6 +2152,37 @@ input[type="checkbox"]:focus-visible {
 :root:not([data-appearance-ready]) #root {
   visibility: hidden;
 }
+.startup-screen {
+  visibility: visible;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: var(--bg);
+}
+.startup-screen strong {
+  font-size: 2rem;
+  letter-spacing: 0.08em;
+}
+.startup-spinner {
+  width: 2rem;
+  height: 2rem;
+  border: 0.16rem solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: startup-spin 0.8s linear infinite;
+}
+@keyframes startup-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .startup-spinner {
+    animation: none;
+  }
+}
 
 .catalog-header {
   position: sticky;
@@ -2175,6 +2237,27 @@ a:focus-visible {
 .catalog-categories > h2,
 .live-categories > h1 {
   flex-shrink: 0;
+}
+.catalog-sidebar-full {
+  height: calc(100vh - 3rem);
+  max-height: calc(100vh - 3rem);
+}
+.catalog-sidebar-full .category-scroll {
+  flex: 1 1 0;
+}
+.live-left .live-categories .live-scroll {
+  flex: 1 1 0;
+}
+.live-left .live-categories > input {
+  flex-shrink: 0;
+  width: 100%;
+  margin-bottom: 0.4rem;
+}
+.catalog-sidebar-full .category-scroll > button,
+.live-left .live-categories .live-scroll > button {
+  height: auto;
+  min-height: 2.6rem;
+  padding-block: 0.35rem;
 }
 .horizontal-cards {
   padding: 0.6rem 0.6rem 1rem;

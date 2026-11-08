@@ -18,5 +18,10 @@ export function deviceIdentity() {
     ip = (window as any).webapis?.network?.getIp() || "";
     mac = (window as any).webapis?.network?.getMac() || "";
   } catch {}
-  return { id, key, ip, mac };
+  let pin = localStorage.getItem("top-player:device-pin");
+  if (!pin || !/^\d{4}$/.test(pin)) {
+    pin = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
+    localStorage.setItem("top-player:device-pin", pin);
+  }
+  return { id, key, pin, ip, mac };
 }

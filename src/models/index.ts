@@ -40,6 +40,7 @@ export interface Media {
   tvgId?: string;
   metadataChecked?: number;
   artworkChecked?: number;
+  tmdb?: Pick<Media, "image" | "banner" | "description" | "year" | "genre" | "cast" | "director" | "rating">;
   metadataSource?: "provider" | "tmdb";
   trailer?: string;
   series?: string;

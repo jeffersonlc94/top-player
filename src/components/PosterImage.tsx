@@ -12,12 +12,18 @@ export function PosterImage({ url }: { url: string }) {
     const controller = new AbortController();
     let objectUrl: string | undefined,
       started = false;
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    const showOriginal = () => {
+      if (!controller.signal.aborted && /^https?:\/\//i.test(url))
+        setResolved({ url, src: url });
+    };
     setFailed("");
     const observer = new IntersectionObserver(
       (entries) => {
         if (started || !entries.some((e) => e.isIntersecting)) return;
         started = true;
         observer.disconnect();
+        fallbackTimer = setTimeout(showOriginal, 500);
         void cachedImage(
           url,
           controller.signal,
@@ -26,6 +32,7 @@ export function PosterImage({ url }: { url: string }) {
           .then((blob) => {
             if (!controller.signal.aborted) {
               objectUrl = URL.createObjectURL(blob);
+              setFailed("");
               setResolved({ url, src: objectUrl });
             }
           })
@@ -33,13 +40,15 @@ export function PosterImage({ url }: { url: string }) {
             if (!controller.signal.aborted && /^https?:\/\//i.test(url))
               setResolved({ url, src: url });
             else if (!controller.signal.aborted) setFailed(url);
-          });
+          })
+          .finally(() => clearTimeout(fallbackTimer));
       },
       { rootMargin: "150px" },
     );
     if (ref.current) observer.observe(ref.current);
     return () => {
       controller.abort();
+      clearTimeout(fallbackTimer);
       observer.disconnect();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
@@ -57,7 +66,10 @@ export function PosterImage({ url }: { url: string }) {
             resolved?.url === url && failed !== url ? "visible" : "hidden",
         }}
         onError={() => {
-          if (resolved?.url === url) setFailed(url);
+          if (resolved?.url !== url) return;
+          if (resolved.src !== url && /^https?:\/\//i.test(url))
+            setResolved({ url, src: url });
+          else setFailed(url);
         }}
       />
       {failed === url && (

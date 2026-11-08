@@ -43,35 +43,31 @@ const catalogRequests = new Map<
   string,
   { expires: number; result: Promise<any[]> }
 >();
-export function supportsMetadata(source: Source) {
+export function metadataSourceFor(source: Source): Source | undefined {
+  if (source.type === "xtream") return source;
+  if (source.type !== "m3u") return;
   try {
-    return (
-      source.type === "xtream" ||
-      (source.type === "m3u" &&
-        !!source.username &&
-        !!source.password &&
-        /\/get\.php$/i.test(new URL(source.url).pathname))
-    );
-  } catch {
-    return false;
-  }
+    const url = new URL(source.url);
+    if (!/\/get\.php$/i.test(url.pathname)) return;
+    const username = source.username || url.searchParams.get("username");
+    const password = source.password || url.searchParams.get("password");
+    if (!username || !password) return;
+    return { ...source, type: "xtream", username, password };
+  } catch {}
+}
+export function supportsMetadata(source: Source) {
+  return !!metadataSourceFor(source);
 }
 export async function sourceMetadata(source: Source, item: Media) {
+  const bridge = metadataSourceFor(source);
   if (
-    !supportsMetadata(source) ||
+    !bridge ||
     item.kind === "live" ||
     item.kind === "unknown"
   )
     return {};
-  const bridge =
-    source.type === "xtream"
-      ? source
-      : {
-          ...source,
-          type: "xtream" as const,
-          url: new URL("./", source.url).href,
-        };
   let externalId = item.externalId;
+  let seriesCover: string | undefined;
   let directId = "";
   if (source.type === "m3u" && item.kind === "movie" && item.url)
     try {
@@ -96,6 +92,7 @@ export async function sourceMetadata(source: Source, item: Media) {
           year: r.year,
           stream_id: r.stream_id,
           series_id: r.series_id,
+          cover: r.cover,
         }));
       });
       cached = { expires: Date.now() + 600000, result };
@@ -104,6 +101,10 @@ export async function sourceMetadata(source: Source, item: Media) {
     }
     const match = exactMetadataMatch(await cached.result, item);
     if (!match) throw Error("Sem correspondencia unica na fonte");
+    if (item.kind === "series" && !item.episode &&
+        typeof match.cover === "string" && /^https?:\/\//i.test(match.cover)) {
+      seriesCover = match.cover;
+    }
     externalId = String(
       item.kind === "series" ? match.series_id : match.stream_id,
     );
@@ -134,26 +135,24 @@ export async function sourceMetadata(source: Source, item: Media) {
   const fields = providerMetadata(info);
   return {
     ...fields,
+    ...(seriesCover ? { image: seriesCover } : {}),
     ...(item.kind === "series" && !item.episode ? { externalId } : {}),
     metadataSource: "provider" as const,
     metadataChecked: Date.now(),
   };
 }
 export async function sourceEpisodes(source: Source, item: Media) {
-  if (!supportsMetadata(source)) return [];
+  const bridge = metadataSourceFor(source);
+  if (!bridge) return [];
   const metadata =
     source.type === "m3u" ? await sourceMetadata(source, item) : {};
-  const bridge =
-    source.type === "xtream"
-      ? source
-      : {
-          ...source,
-          type: "xtream" as const,
-          url: new URL("./", source.url).href,
-        };
   return episodes(bridge, { ...item, ...metadata });
 }
-export async function searchMetadata(item: Media, settings: Settings) {
+export async function searchMetadata(
+  item: Pick<Media, "kind" | "title" | "series">,
+  settings: Settings,
+  signal = AbortSignal.timeout(12000),
+) {
   if (!settings.tmdbEnabled || !settings.tmdbToken)
     throw Error("Ative o TMDB e configure seu token em Sobre.");
   const type = item.kind === "series" ? "tv" : "movie";
@@ -166,12 +165,18 @@ export async function searchMetadata(item: Media, settings: Settings) {
     include_adult: "false",
   }).toString();
   const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${settings.tmdbToken}` },
-    signal: AbortSignal.timeout(12000),
+    headers: { Authorization: `Bearer ${settings.tmdbToken.trim()}` },
+    signal,
   });
-  if (!response.ok) throw Error("Não foi possível consultar o TMDB.");
+  if (response.status === 401 || response.status === 403)
+    throw Error(`O TMDB recusou o token (HTTP ${response.status}).`);
+  if (!response.ok)
+    throw Error(`O TMDB respondeu com HTTP ${response.status}.`);
   const data = await response.json();
-  return (data.results || []).slice(0, 8).map((r: any) => ({
+  const results: Record<string, unknown>[] = Array.isArray(data.results)
+    ? data.results
+    : [];
+  return results.slice(0, 8).map((r) => ({
     id: Number(r.id),
     type,
     title: String(r.title || r.name || ""),
@@ -185,13 +190,14 @@ export async function tmdbDetails(
   id: number,
   type: "movie" | "tv",
   settings: Settings,
-): Promise<Partial<Media>> {
+  signal = AbortSignal.timeout(12000),
+): Promise<NonNullable<Media["tmdb"]>> {
   if (!Number.isSafeInteger(id) || id < 1) throw Error();
   const response = await fetch(
     `https://api.themoviedb.org/3/${type}/${id}?language=pt-BR&append_to_response=credits`,
     {
-      headers: { Authorization: `Bearer ${settings.tmdbToken}` },
-      signal: AbortSignal.timeout(12000),
+      headers: { Authorization: `Bearer ${settings.tmdbToken.trim()}` },
+      signal,
     },
   );
   if (!response.ok) throw Error("Metadados indisponíveis");
@@ -206,7 +212,6 @@ export async function tmdbDetails(
       : undefined,
     year: String(r.release_date || r.first_air_date || "").slice(0, 4),
     genre: (r.genres || []).map((g: any) => g.name).join(", "),
-    duration: r.runtime ? Number(r.runtime) * 60000 : undefined,
     cast: (r.credits?.cast || []).slice(0, 8).map((p: any) => String(p.name)),
     director: r.credits?.crew?.find((p: any) => p.job === "Director")?.name,
     rating: Number(r.vote_count) > 0 ? Number(r.vote_average) : undefined,

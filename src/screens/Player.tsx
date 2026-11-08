@@ -21,6 +21,7 @@ export function Player({
   onClose,
   onChannel,
   onNext,
+  upcomingEpisode,
   presentation = "fullscreen",
   onFullscreen,
   startAt,
@@ -29,6 +30,7 @@ export function Player({
   onClose: () => void;
   onChannel: (delta: number) => void;
   onNext: () => void;
+  upcomingEpisode?: Media;
   presentation?: "preview" | "fullscreen";
   onFullscreen?: () => void;
   startAt?: number;
@@ -632,6 +634,19 @@ export function Player({
         style={{ ...settings.subtitles, enabled: subtitlesEnabled }}
         preview={preview}
       />
+      {!preview &&
+        !trackMenu &&
+        upcomingEpisode &&
+        position > 0 &&
+        duration > position &&
+        duration - position <= 30000 && (
+          <div className="player-next-episode surface">
+            <span>{upcomingEpisode.title}</span>
+            <button className="primary" onClick={onNext}>
+              Próximo episódio →
+            </button>
+          </div>
+        )}
       {trackMenu && !preview && (
         <TrackMenu
           tracks={supplemental.tracks}
@@ -710,7 +725,7 @@ export function Player({
                   ⚙ Áudio e legendas
                 </button>
               )}
-              {item.kind === "series" && item.episode && (
+              {upcomingEpisode && (
                 <button onClick={onNext}>Próximo episódio →</button>
               )}
             </>

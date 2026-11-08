@@ -37,11 +37,16 @@ export function installRemote(back: () => void) {
     const el = e.target as HTMLElement;
     if (!el?.matches('button,input,select,textarea,[tabindex="0"]')) return;
     cancelAnimationFrame(focusFrame);
-    focusFrame = requestAnimationFrame(
-      () =>
-        el.isConnected &&
-        el.scrollIntoView({ block: "nearest", inline: "nearest" }),
-    );
+    focusFrame = requestAnimationFrame(() => {
+      if (!el.isConnected) return;
+      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (!el.matches(".catalog-screen .card")) return;
+      const header = el.closest(".catalog-screen")?.querySelector(".catalog-header");
+      if (!header) return;
+      const overlap = header.getBoundingClientRect().bottom + 12 -
+        el.getBoundingClientRect().top;
+      if (overlap > 0) window.scrollBy(0, -overlap);
+    });
   };
   document.addEventListener("focusin", reveal);
   const activate = (e: KeyboardEvent) => {

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useStore } from "../app/store";
 import { xtream } from "../providers/XtreamProvider";
-import { supportsMetadata } from "./metadata";
+import { metadataSourceFor } from "./metadata";
 import { exactMetadataMatch, normalized } from "./metadataMatching";
 import type { Media } from "../models";
 
@@ -13,13 +13,9 @@ export function useCatalogArtwork(ready: boolean, section: string) {
     let stopped = false;
     const run = async () => {
       const state = useStore.getState();
-      for (const source of state.sources.filter(
-        (s) => s.enabled && supportsMetadata(s),
-      )) {
-        const bridge =
-          source.type === "xtream"
-            ? source
-            : { ...source, url: new URL("./", source.url).href };
+      for (const source of state.sources.filter((s) => s.enabled)) {
+        const bridge = metadataSourceFor(source);
+        if (!bridge) continue;
         for (const kind of [
           section === "Séries" ? "series" : "movie",
         ] as const) {
