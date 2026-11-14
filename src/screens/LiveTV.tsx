@@ -125,7 +125,7 @@ export function LiveTV({
     onRows(guideVisible ? guideChannels : channels);
   }, [channels, guideChannels, guideVisible]);
   useEffect(() => {
-    sessionStorage.setItem(
+    const timer = setTimeout(() => sessionStorage.setItem(
       "live-navigation",
       JSON.stringify({
         categoriesOpen,
@@ -135,7 +135,8 @@ export function LiveTV({
         selectedId,
         mode: guideVisible ? "guide" : "list",
       }),
-    );
+    ), 180);
+    return () => clearTimeout(timer);
   }, [
     categoriesOpen,
     category,
@@ -213,11 +214,16 @@ export function LiveTV({
       root.current?.querySelector<HTMLElement>(".live-channel")?.focus(),
     );
   };
-  const current =
-    items.find((m) => m.id === playingId) ||
-    items.find((m) => m.id === selectedId);
+  const [programmeChannel, setProgrammeChannel] = useState(selectedId);
+  useEffect(() => {
+    const timer = setTimeout(() => setProgrammeChannel(selectedId), 120);
+    return () => clearTimeout(timer);
+  }, [selectedId]);
+  const current = items.find((m) => m.id === playingId) ||
+    items.find((m) => m.id === programmeChannel);
+  const currentChannels = useMemo(() => current ? [current] : [], [current]);
   const currentEpg = useVisibleEpg(
-    current ? [current] : [],
+    currentChannels,
     Math.floor(now / 3600000) * 3600000 - 86400000,
     Math.floor(now / 3600000) * 3600000 + 86400000,
     shift,

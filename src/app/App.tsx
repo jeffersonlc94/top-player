@@ -269,10 +269,9 @@ export function App() {
     }
     setExit(true);
   };
-  useEffect(
-    () => installRemote(back),
-    [playing, presentation, detail, section, exit],
-  );
+  const backRef = useRef(back);
+  backRef.current = back;
+  useEffect(() => installRemote(() => backRef.current()), []);
   useEffect(() => {
     if (detail || exit)
       (
@@ -286,7 +285,8 @@ export function App() {
     setDetail(null);
     setSection(name);
     setSettingsTab(tab);
-    void configure({ ...settings, lastSection: name });
+    if (useStore.getState().settings.lastSection !== name)
+      void configure({ lastSection: name });
   };
   const select = (m: Media) => {
     previous.current = document.activeElement as HTMLElement;

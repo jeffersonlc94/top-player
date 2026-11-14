@@ -351,12 +351,14 @@ export const useStore = create<State>((set, get) => ({
         ...patch.subtitles,
       },
     };
-    try {
-      localStorage.setItem(
-        "top-player:appearance",
-        JSON.stringify({ accent: settings.accent, theme: settings.theme }),
-      );
-    } catch {}
+    if (settings.accent !== previous.accent || settings.theme !== previous.theme) {
+      try {
+        localStorage.setItem(
+          "top-player:appearance",
+          JSON.stringify({ accent: settings.accent, theme: settings.theme }),
+        );
+      } catch {}
+    }
     set({ settings });
     const write = settingsWrites
       .catch(() => {})

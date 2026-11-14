@@ -505,16 +505,22 @@ export function SettingsScreen({
                 Gateway HTTPS
                 <input
                   type="url"
-                  value={settings.gatewayUrl}
-                  onChange={(e) => save({ gatewayUrl: e.target.value })}
+                  defaultValue={settings.gatewayUrl}
+                  onBlur={(e) => {
+                    if (e.target.value !== useStore.getState().settings.gatewayUrl)
+                      void save({ gatewayUrl: e.target.value });
+                  }}
                 />
               </label>
               <label>
                 Token do gateway
                 <input
                   type="password"
-                  value={settings.gatewayToken}
-                  onChange={(e) => save({ gatewayToken: e.target.value })}
+                  defaultValue={settings.gatewayToken}
+                  onBlur={(e) => {
+                    if (e.target.value !== useStore.getState().settings.gatewayToken)
+                      void save({ gatewayToken: e.target.value });
+                  }}
                 />
               </label>
               <label>

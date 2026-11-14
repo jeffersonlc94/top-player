@@ -38,10 +38,9 @@ export function Catalog({
     ),
     [searchOpen, setSearchOpen] = useState(
       title === "Pesquisar" || !!saved.query,
-    ),
-    [selected, setSelected] = useState<string>(saved.selected || "");
+    );
   const root = useRef<HTMLDivElement>(null),
-    lastCard = useRef(selected),
+    lastCard = useRef<string>(saved.selected || ""),
     lastQuery = useRef(query);
   useEffect(() => {
     const t = setTimeout(() => {
@@ -65,7 +64,7 @@ export function Catalog({
         categoryPage,
         kind,
         expanded,
-        selected,
+        selected: lastCard.current,
       }),
     );
   }, [
@@ -78,8 +77,14 @@ export function Catalog({
     categoryPage,
     kind,
     expanded,
-    selected,
   ]);
+  useEffect(() => () => {
+    try {
+      const key = "catalog:" + title;
+      const state = JSON.parse(sessionStorage.getItem(key) || "{}");
+      sessionStorage.setItem(key, JSON.stringify({ ...state, selected: lastCard.current }));
+    } catch {}
+  }, [title]);
   const openCategories = () => {
     setExpanded(true);
     requestAnimationFrame(() =>
@@ -271,7 +276,6 @@ export function Catalog({
       onFocusCapture={(e) => {
         const card = (e.target as HTMLElement).closest<HTMLElement>(".card");
         if (card) {
-          setSelected(card.dataset.mediaId || "");
           lastCard.current = card.dataset.mediaId || "";
         }
       }}

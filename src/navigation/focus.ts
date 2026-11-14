@@ -132,54 +132,46 @@ export function installRemote(back: () => void) {
       back();
       return;
     }
+    if (e.defaultPrevented || e.isComposing || !e.key.startsWith("Arrow")) return;
     const root = document.querySelector('dialog[open], [role="dialog"]') || document;
     const active = document.activeElement as HTMLElement;
     const settingsGroup = active?.closest(".settings-content,.settings-tabs");
     const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
-    const items = Array.from(
-      root.querySelectorAll<HTMLElement>(
-        'button,input,select,textarea,a[href],[tabindex="0"]',
-      ),
-    )
-      .filter(
-        (el) =>
-          !el.hasAttribute("disabled") && el.getBoundingClientRect().width > 0,
-      )
-      .filter(
-        (el) => !vertical || !settingsGroup || settingsGroup.contains(el),
-      );
-    if (!e.key.startsWith("Arrow")) return;
     if (
       ["INPUT", "TEXTAREA"].includes(active?.tagName) &&
       !guarded.has(active as HTMLInputElement | HTMLTextAreaElement) &&
       !["ArrowUp", "ArrowDown"].includes(e.key)
     )
       return;
-    const rects = items.map((el) => {
+    const items = [];
+    const rects = [];
+    const scope = vertical && settingsGroup && root.contains(settingsGroup) ? settingsGroup : root;
+    for (const el of scope.querySelectorAll<HTMLElement>(
+      'button,input,select,textarea,a[href],[tabindex="0"]',
+    )) {
+      if (el.hasAttribute("disabled")) continue;
       const r = el.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    });
+      if (!r.width) continue;
+      items.push(el);
+      rects.push({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+    }
     e.preventDefault();
     const index = items.indexOf(active);
     let next = items[nextFocus(rects, index, e.key)];
     if (vertical && settingsGroup && index >= 0) {
       const candidates =
         e.key === "ArrowDown"
-          ? items.slice(index + 1)
-          : items.slice(0, index).reverse();
-      const y =
-        active.getBoundingClientRect().top +
-        active.getBoundingClientRect().height / 2;
-      next =
-        candidates.find((el) => {
-          const r = el.getBoundingClientRect(),
-            center = r.top + r.height / 2;
-          return e.key === "ArrowDown" ? center > y + 3 : center < y - 3;
-        }) || active;
+          ? rects.slice(index + 1)
+          : rects.slice(0, index).reverse();
+      const y = rects[index].y;
+      const offset = candidates.findIndex(({ y: center }) =>
+        e.key === "ArrowDown" ? center > y + 3 : center < y - 3,
+      );
+      next = offset < 0 ? active : items[index + (e.key === "ArrowDown" ? offset + 1 : -offset - 1)];
     }
+    if (!next || next === active) return;
     if (onTv && next) guard(next);
-    next?.focus();
-    next?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    next.focus({ preventScroll: true });
   };
   document.addEventListener("keydown", handler);
   try {
