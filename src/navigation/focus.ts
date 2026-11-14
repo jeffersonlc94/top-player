@@ -31,7 +31,37 @@ export function nextFocus(
   return best;
 }
 let enterDown = false;
+const textFields = 'textarea,input:not([type]),input[type="text"],input[type="search"],input[type="url"],input[type="email"],input[type="password"],input[type="number"],input[type="tel"]';
+
 export function installRemote(back: () => void) {
+  const onTv = Boolean((window as Window & { tizen?: unknown }).tizen);
+  const guarded = new Set<HTMLInputElement | HTMLTextAreaElement>();
+  let editing: HTMLInputElement | HTMLTextAreaElement | undefined;
+  let releaseEdit: (() => void) | undefined;
+  const guard = (root: ParentNode) => {
+    const fields = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(textFields));
+    if (root instanceof HTMLElement && root.matches(textFields))
+      fields.unshift(root as HTMLInputElement | HTMLTextAreaElement);
+    for (const field of fields) {
+      if (field === editing || field.readOnly || field.hasAttribute("data-edit-on-focus")) continue;
+      field.readOnly = true;
+      guarded.add(field);
+    }
+  };
+  const observer = onTv ? new MutationObserver((records) => {
+    for (const record of records)
+      for (const node of record.addedNodes)
+        if (node instanceof HTMLElement) guard(node);
+    for (const field of guarded)
+      if (!field.isConnected) {
+        field.readOnly = false;
+        guarded.delete(field);
+      }
+  }) : undefined;
+  if (observer) {
+    guard(document);
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
   let focusFrame = 0;
   const reveal = (e: FocusEvent) => {
     const el = e.target as HTMLElement;
@@ -52,7 +82,9 @@ export function installRemote(back: () => void) {
   const activate = (e: KeyboardEvent) => {
     if (e.key !== "Enter") return;
     const el = e.target as HTMLElement;
-    if (!el?.matches('button,input[type="checkbox"]')) return;
+    const field = el as HTMLInputElement | HTMLTextAreaElement;
+    if (!el?.matches('button,input[type="checkbox"]') && !guarded.has(field)) return;
+    if (editing === field) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.type === "keyup") {
@@ -61,7 +93,20 @@ export function installRemote(back: () => void) {
     }
     if (enterDown || e.repeat) return;
     enterDown = true;
-    el.click();
+    if (guarded.has(field)) {
+      editing = field;
+      field.blur();
+      field.readOnly = false;
+      const lock = () => {
+        field.removeEventListener("blur", lock);
+        field.readOnly = true;
+        editing = undefined;
+        releaseEdit = undefined;
+      };
+      releaseEdit = lock;
+      field.addEventListener("blur", lock);
+      field.focus();
+    } else el.click();
   };
   const release = (e: KeyboardEvent) => {
     if (e.key === "Enter") {
@@ -72,6 +117,16 @@ export function installRemote(back: () => void) {
   document.addEventListener("keydown", activate, true);
   document.addEventListener("keyup", release, true);
   const handler = (e: KeyboardEvent) => {
+    if (editing && e.target === editing) {
+      if (e.isComposing) return;
+      if (e.key === "Enter" || e.key === "Escape" || e.keyCode === 10009) {
+        e.preventDefault();
+        const field = editing;
+        field.blur();
+        field.focus();
+      }
+      return;
+    }
     if (e.key === "Escape" || e.keyCode === 10009) {
       e.preventDefault();
       back();
@@ -96,6 +151,7 @@ export function installRemote(back: () => void) {
     if (!e.key.startsWith("Arrow")) return;
     if (
       ["INPUT", "TEXTAREA"].includes(active?.tagName) &&
+      !guarded.has(active as HTMLInputElement | HTMLTextAreaElement) &&
       !["ArrowUp", "ArrowDown"].includes(e.key)
     )
       return;
@@ -121,6 +177,7 @@ export function installRemote(back: () => void) {
           return e.key === "ArrowDown" ? center > y + 3 : center < y - 3;
         }) || active;
     }
+    if (onTv && next) guard(next);
     next?.focus();
     next?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
@@ -141,6 +198,9 @@ export function installRemote(back: () => void) {
       } catch {}
   } catch {}
   return () => {
+    observer?.disconnect();
+    releaseEdit?.();
+    for (const field of guarded) field.readOnly = false;
     cancelAnimationFrame(focusFrame);
     document.removeEventListener("focusin", reveal);
     document.removeEventListener("keydown", handler);

@@ -23,7 +23,6 @@ const tabs = [
   "Player",
   "Legendas",
   "Listas IPTV",
-  "EPG",
   "VPN",
   "Dispositivo",
   "Armazenamento",
@@ -40,16 +39,13 @@ export function SettingsScreen({
     items,
     configure,
     load,
-    updateEpg,
-    busy,
     vpnProfile,
   } = useStore();
   const [tab, setTab] = useState<string | null>(
       initialTab === "Geral" ? null : initialTab,
     ),
     [notice, setNotice] = useState(""),
-    [estimate, setEstimate] = useState(""),
-    [epgSource, setEpgSource] = useState("");
+    [estimate, setEstimate] = useState("");
   const identity = useMemo(deviceIdentity, []);
   const [allowedFormats, setAllowedFormats] = useState(
     new Set<StreamFormat>(["auto"]),
@@ -133,7 +129,6 @@ export function SettingsScreen({
       setNotice("Não foi possível concluir. Verifique os dados e a conexão.");
     }
   };
-  const selectedSource = sources.find((s) => s.id === epgSource) || sources[0];
   return (
     <div ref={screen} className="settings-screen">
       <header>
@@ -499,103 +494,6 @@ export function SettingsScreen({
             </section>
           )}
           {tab === "Listas IPTV" && <SourceSettings />}
-          {tab === "EPG" && (
-            <section>
-              <h2>Guia de programação</h2>
-              <label>
-                Ajuste de horário do EPG
-                <TVSelect
-                  aria-label="Ajuste de horário do EPG"
-                  value={settings.epgShift}
-                  onChange={(e) => save({ epgShift: +e.target.value })}
-                >
-                  {Array.from({ length: 49 }, (_, i) => (i - 24) * 30).map(
-                    (minutes) => (
-                      <option key={minutes} value={minutes}>
-                        {minutes === 0
-                          ? "Sem ajuste (fuso do XMLTV)"
-                          : `${minutes > 0 ? "+" : ""}${minutes / 60} h`}
-                      </option>
-                    ),
-                  )}
-                </TVSelect>
-              </label>
-              <label>
-                Fonte
-                <TVSelect
-                  value={selectedSource?.id || ""}
-                  onChange={(e) => setEpgSource(e.target.value)}
-                >
-                  {sources.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </TVSelect>
-              </label>
-              {selectedSource ? (
-                <form
-                  key={selectedSource.id}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const data = new FormData(e.currentTarget);
-                    const source = {
-                      ...selectedSource,
-                      epg: String(data.get("epg") || ""),
-                    };
-                    void run(async () => {
-                      await db.sources.put(source);
-                      setNotice("EPG salvo.");
-                    });
-                  }}
-                >
-                  <label>
-                    URL XMLTV / EPG
-                    <input
-                      name="epg"
-                      type="url"
-                      defaultValue={selectedSource.epg || ""}
-                    />
-                  </label>
-                  <div className="actions">
-                    <button>Salvar EPG</button>
-                    <button
-                      type="button"
-                      disabled={busy || !selectedSource.epg}
-                      onClick={() => updateEpg(selectedSource)}
-                    >
-                      Atualizar somente EPG
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        run(async () => {
-                          const { clearEpg } = await import("../epg/refresh");
-                          await clearEpg(selectedSource.id);
-                        })
-                      }
-                    >
-                      Limpar EPG desta fonte
-                    </button>
-                  </div>
-                  <ImportFile label="Importar arquivo XMLTV" accept=".xml,.xmltv"
-                    maxBytes={64 * 1048576} onImport={async (file) => {
-                      const { importEpg } = await import("../epg/refresh");
-                      const count = await importEpg(selectedSource, new Response(file));
-                      useStore.setState({ epg: await db.epg.limit(4000).toArray() });
-                      setNotice(`${count} programas importados`);
-                    }}
-                  />
-                </form>
-              ) : (
-                <p>Adicione uma fonte primeiro.</p>
-              )}
-              <p>
-                A associação manual está disponível nos detalhes do canal. Os
-                horários seguem o fuso do dispositivo.
-              </p>
-            </section>
-          )}
           {tab === "VPN" && (
             <section>
               <h2>Rede e WireGuard</h2>

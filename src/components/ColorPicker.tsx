@@ -50,6 +50,7 @@ export function ColorPicker({
       <div className="actions">
         {editing ? (
           <input
+            data-edit-on-focus
             ref={input}
             aria-label={`${label} hexadecimal`}
             value={draft}

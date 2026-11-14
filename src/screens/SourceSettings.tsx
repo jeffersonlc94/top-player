@@ -1,6 +1,6 @@
 import { TVSelect } from "../components/TVSelect";
 import { classify } from "../models/catalog";
-import { parseXMLTV } from "../epg/xmltv";
+import { ImportFile } from "../components/ImportFile";
 import { useState } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
@@ -21,8 +21,8 @@ export function SourceSettings() {
     useStore();
   const [form, setForm] = useState<Source | null>(null),
     [message, setMessage] = useState(""),
-    [size, setSize] = useState(""),
     [reportId, setReportId] = useState("");
+  const saved = sources.find((s) => s.id === form?.id);
   const report = sources.find((s) => s.id === reportId)?.importReport;
   const field = (key: keyof Source, value: unknown) =>
     setForm((f) => (f ? { ...f, [key]: value } : f));
@@ -124,29 +124,27 @@ export function SourceSettings() {
             }}
           >
             <label>
-              Nome
-              <input
-                required
-                value={form.name}
-                onChange={(e) => field("name", e.target.value)}
-              />
-            </label>
-            <label>
               Tipo
               <TVSelect
                 value={form.type}
                 onChange={(e) => field("type", e.target.value)}
               >
                 <option value="m3u">Playlist M3U</option>
-                <option value="xtream">Servidor IPTV / Xtream</option>
+                <option value="xtream">Xtream Codes</option>
                 <option value="direct">Link direto / HLS</option>
               </TVSelect>
             </label>
+            <div className={form.type === "xtream" ? "source-credentials" : undefined}>
             <label>
-              URL
+              Nome da lista
+              <input required value={form.name} onChange={(e) => field("name", e.target.value)} />
+            </label>
+            <label>
+              {form.type === "xtream" ? "URL do servidor + porta" : "URL"}
               <input
                 required
                 type="url"
+                placeholder={form.type === "xtream" ? "http://servidor:8080" : undefined}
                 value={form.url}
                 onChange={(e) => field("url", e.target.value)}
               />
@@ -180,9 +178,10 @@ export function SourceSettings() {
             {form.type !== "direct" && (
               <>
                 <label>
-                  Usuário
+                  {form.type === "xtream" ? "Nome de usuário" : "Usuário"}
                   <input
                     autoComplete="off"
+                    required={form.type === "xtream"}
                     value={form.username || ""}
                     onChange={(e) => field("username", e.target.value)}
                   />
@@ -192,20 +191,54 @@ export function SourceSettings() {
                   <input
                     type="password"
                     autoComplete="off"
+                    required={form.type === "xtream"}
                     value={form.password || ""}
                     onChange={(e) => field("password", e.target.value)}
                   />
                 </label>
-                <label>
-                  URL XMLTV / EPG
-                  <input
-                    type="url"
-                    value={form.epg || ""}
-                    onChange={(e) => field("epg", e.target.value)}
-                  />
-                </label>
               </>
             )}
+            </div>
+            <fieldset>
+              <legend>EPG desta lista</legend>
+              <label>
+                URL XMLTV / EPG
+                <input type="url" value={form.epg || ""}
+                  onChange={(e) => field("epg", e.target.value)} />
+              </label>
+              {saved && (
+                <>
+                  <div className="actions">
+                    <button type="button" disabled={busy || !saved.epg || form.epg !== saved.epg}
+                      onClick={() => updateEpg(saved)}>Atualizar somente EPG</button>
+                    <button type="button" disabled={busy} onClick={() => void run(async () => {
+                      const { clearEpg } = await import("../epg/refresh");
+                      await clearEpg(saved.id);
+                      useStore.setState({ epg: await db.epg.limit(4000).toArray() });
+                      setMessage("Programação da lista limpa.");
+                    }, false)}>Limpar programação</button>
+                  </div>
+                  <ImportFile key={saved.id} label="Importar arquivo XMLTV" accept=".xml,.xmltv"
+                    maxBytes={64 * 1048576} onImport={async (file) => {
+                      const { importEpg } = await import("../epg/refresh");
+                      const count = await importEpg(saved, new Response(file));
+                      useStore.setState({ epg: await db.epg.limit(4000).toArray() });
+                      setMessage(`${count} programas importados`);
+                    }} />
+                  <label>
+                    Ajuste de horário (todas as listas)
+                    <TVSelect value={settings.epgShift}
+                      onChange={(e) => configure({ epgShift: +e.target.value })}>
+                      {Array.from({ length: 49 }, (_, i) => (i - 24) * 30).map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes === 0 ? "Sem ajuste" : `${minutes > 0 ? "+" : ""}${minutes / 60} h`}
+                        </option>
+                      ))}
+                    </TVSelect>
+                  </label>
+                </>
+              )}
+            </fieldset>
 
             <label>
               Atualização (horas; 0 = manual)

@@ -1,4 +1,4 @@
-export const phonePage = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TOP PLAYER • TV</title><style>body{font:17px Arial;background:#101218;color:#fff;max-width:600px;margin:30px auto;padding:20px}input,button,select{box-sizing:border-box;width:100%;padding:14px;margin:8px 0;border-radius:10px;border:1px solid #666;background:#242831;color:white;font:inherit}button{background:#14745b}label{display:block;margin-top:12px}small{color:#bbb}form{margin-top:24px}h1{font-size:26px}</style><h1>TOP PLAYER • Sua TV</h1><p id="status">Informe o endereço MAC exibido em Configurações → Dispositivo na TV.</p><form id="connect"><div id="mac-step"><label>Endereço MAC da TV<input name="mac" required maxlength="17" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off" spellcheck="false"></label><button type="button" id="next-step">Continuar</button></div><div id="key-step" hidden><label>Device Key da TV<input name="deviceKey" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" disabled></label><button type="submit">Conectar</button><button type="button" id="back-step">Alterar endereço MAC</button></div></form><div id="panel" hidden><h2>Fontes da TV</h2><ul id="sources"></ul><h2>Adicionar fonte</h2><form id="form"><label>Nome<input name="name" required maxlength="120"></label><label>Tipo<select name="type"><option value="m3u">Lista M3U</option><option value="xtream">Xtream Codes</option></select></label><label>URL da fonte<input name="url" type="url" required></label><label>Usuário (se necessário)<input name="username" autocomplete="off"></label><label>Senha (se necessária)<input name="password" type="password" autocomplete="off"></label><label>URL do EPG (opcional)<input name="epg" type="url"></label><button>Salvar na TV</button></form></div><small>Use o celular na mesma rede. O TOP PLAYER precisa permanecer aberto na TV. O acesso termina ao desligá-lo nas Configurações.</small><script src="/panel.js"></script></html>`;
+export const phonePage = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TOP PLAYER • TV</title><style>body{font:17px Arial;background:#101218;color:#fff;max-width:600px;margin:30px auto;padding:20px}input,button,select{box-sizing:border-box;width:100%;padding:14px;margin:8px 0;border-radius:10px;border:1px solid #666;background:#242831;color:white;font:inherit}button{background:#14745b}label{display:block;margin-top:12px}small{color:#bbb}form{margin-top:24px}h1{font-size:26px}.source-credentials[data-type="xtream"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}@media(max-width:560px){.source-credentials[data-type="xtream"]{grid-template-columns:1fr}}</style><h1>TOP PLAYER • Sua TV</h1><p id="status">Informe o endereço MAC exibido em Configurações → Dispositivo na TV.</p><form id="connect"><div id="mac-step"><label>Endereço MAC da TV<input name="mac" required maxlength="17" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off" spellcheck="false"></label><button type="button" id="next-step">Continuar</button></div><div id="key-step" hidden><label>Device Key da TV<input name="deviceKey" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" disabled></label><button type="submit">Conectar</button><button type="button" id="back-step">Alterar endereço MAC</button></div></form><div id="panel" hidden><h2>Fontes da TV</h2><ul id="sources"></ul><h2>Adicionar fonte</h2><form id="form"><label>Tipo<select name="type"><option value="m3u">Lista M3U</option><option value="xtream">Xtream Codes</option></select></label><div class="source-credentials"><label>Nome da lista<input name="name" required maxlength="120"></label><label><span data-url-label>URL da fonte</span><input name="url" type="url" required></label><label><span data-user-label>Usuário (se necessário)</span><input name="username" autocomplete="off"></label><label><span data-password-label>Senha (se necessária)</span><input name="password" type="password" autocomplete="off"></label></div><label>URL do EPG (opcional)<input name="epg" type="url"></label><button>Salvar na TV</button></form></div><small>Use o celular na mesma rede. O TOP PLAYER precisa permanecer aberto na TV. O acesso termina ao desligá-lo nas Configurações.</small><script src="/panel.js"></script></html>`;
 
 export const phoneScript = `(async()=>{
 let session="";const status=document.getElementById("status"),panel=document.getElementById("panel");
@@ -43,6 +43,20 @@ macField.onpaste=event=>{
 macField.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();nextStep();}};
 document.getElementById("next-step").onclick=nextStep;
 back.onclick=()=>showKeyStep(false);
+const addSource=document.getElementById("form");
+function updateSourceFields(){
+  const type=addSource.elements.namedItem("type").value, xtream=type==="xtream";
+  addSource.querySelector(".source-credentials").dataset.type=type;
+  addSource.querySelector("[data-url-label]").textContent=xtream?"URL do servidor + porta":"URL da fonte";
+  addSource.querySelector("[data-user-label]").textContent=xtream?"Nome de usuário":"Usuário (se necessário)";
+  addSource.querySelector("[data-password-label]").textContent=xtream?"Senha":"Senha (se necessária)";
+  addSource.elements.namedItem("url").placeholder=xtream?"http://servidor:8080":"";
+  addSource.elements.namedItem("username").required=xtream;
+  addSource.elements.namedItem("password").required=xtream;
+}
+addSource.elements.namedItem("type").onchange=updateSourceFields;
+addSource.onreset=()=>setTimeout(updateSourceFields,0);
+updateSourceFields();
 connect.onsubmit=async e=>{e.preventDefault();if(keyField.disabled){nextStep();return;}const button=connect.querySelector('button[type="submit"]');button.disabled=true;back.disabled=true;try{const pair=await request("/api/pair",{mac:macField.value,deviceKey:keyField.value});session=pair.session;connect.reset();connect.hidden=true;status.textContent='Conectado diretamente à sua TV';panel.hidden=false;await refresh();document.getElementById('form').onsubmit=async e=>{e.preventDefault();try{const data=Object.fromEntries(new FormData(e.target));await request('/api/sources',data);e.target.reset();status.textContent='Fonte salva. A TV está atualizando a biblioteca.';await refresh();}catch(error){status.textContent=error.message;}};}catch(error){status.textContent=error.message||'Acesso indisponível. Gere outro QR Code na TV.';connect.hidden=false;}finally{button.disabled=false;back.disabled=false;}};
 })()`;
 
@@ -50,13 +64,13 @@ export const tvPanelPage = phonePage
             .replace("<h1>TOP PLAYER • Sua TV</h1>", `<aside id="sidebar" hidden>
               <strong><span>▶</span> TOP PLAYER</strong>
               <nav aria-label="Painel"><button data-section="">Visão geral</button>
-              <button data-section="lists">Listas e EPG</button><button data-section="tmdb">TMDB</button>
+              <button data-section="lists">Listas IPTV</button><button data-section="tmdb">TMDB</button>
               <button data-section="vpn">VPN WireGuard</button></nav></aside>
               <header class="dashboard-heading"><h1>Sua TV</h1></header>`)
             .replace('<div id="panel" hidden><h2>Fontes da TV</h2><ul id="sources"></ul><h2>Adicionar fonte</h2>', `
               <div id="panel" hidden>
               <details class="panel-block" id="lists"><summary><strong>Listas cadastradas</strong><small id="sources-count">Carregando listas da TV…</small><span class="card-action">Gerenciar listas</span></summary><div class="source-tools"><button type="button" id="reload-sources">Atualizar listas da TV</button></div><ul id="sources"></ul></details>
-              <details class="panel-block" id="add-list"><summary><strong>Adicionar lista e EPG</strong><small>Cadastre uma fonte M3U ou Xtream com guia de programação.</small><span class="card-action">Adicionar lista</span></summary>`)
+              <details class="panel-block" id="add-list"><summary><strong>Adicionar lista</strong><small>Cadastre uma fonte M3U ou Xtream com guia de programação.</small><span class="card-action">Adicionar lista</span></summary>`)
   .replace("<button>Salvar na TV</button></form></div>", `
               <button>Salvar na TV</button></form></details>
               <details class="panel-block" id="tmdb">
@@ -149,13 +163,15 @@ export const tvPanelScript = phoneScript
               document.getElementById("reload-sources").onclick = refreshSources;
               function editSource(source) {
                 const editor = document.createElement("details");
-                editor.innerHTML = \`<summary>Editar lista e EPG</summary><form>
+                editor.innerHTML = \`<summary>Editar lista</summary><form>
                   <label>Nome<input name="name" required maxlength="120"></label>
                   <label>URL da fonte<input name="url" type="url" required></label>
                   <label>Usuário<input name="username" autocomplete="off"></label>
                   <label>Senha<input name="password" type="password" autocomplete="off"></label>
-                  <label>URL do EPG<input name="epg" type="url"></label>
-                  <label class="check"><input type="checkbox" name="clearEpg"> Remover URL do EPG</label>
+                  <fieldset><legend>EPG desta lista</legend>
+                    <label>URL do EPG<input name="epg" type="url"></label>
+                    <label class="check"><input type="checkbox" name="clearEpg"> Remover URL do EPG</label>
+                  </fieldset>
                   <button disabled>Salvar alterações</button><p role="status"></p></form>\`;
                 const form = editor.querySelector("form");
                 const info = form.querySelector("p");

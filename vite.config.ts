@@ -31,13 +31,13 @@ export default defineConfig({
             .replace("<h1>TOP PLAYER • Sua TV</h1>", `<aside id="sidebar" hidden>
               <strong><span>▶</span> TOP PLAYER</strong>
               <nav aria-label="Painel"><button data-section="">Visão geral</button>
-              <button data-section="lists">Listas e EPG</button><button data-section="metadata">TMDB</button>
+              <button data-section="lists">Listas IPTV</button><button data-section="metadata">TMDB</button>
               <button data-section="wireguard">VPN WireGuard</button></nav></aside>
               <header class="dashboard-heading"><h1>Sua TV</h1><span>Ambiente de teste</span></header>`)
             .replace('<div id="panel" hidden><h2>Fontes da TV</h2><ul id="sources"></ul><h2>Adicionar fonte</h2>', `
               <div id="panel" hidden>
               <details class="panel-block" id="lists"><summary><strong>Listas cadastradas</strong><small>Consulte suas fontes e desbloqueie listas protegidas.</small><span class="card-action">Gerenciar listas</span></summary><ul id="sources"></ul></details>
-              <details class="panel-block" id="add-list"><summary><strong>Adicionar lista e EPG</strong><small>Cadastre uma fonte M3U ou Xtream com guia e PIN opcional.</small><span class="card-action">Adicionar lista</span></summary>`)
+              <details class="panel-block" id="add-list"><summary><strong>Adicionar lista</strong><small>Cadastre uma fonte M3U ou Xtream com guia e PIN opcional.</small><span class="card-action">Adicionar lista</span></summary>`)
             .replace("<button>Salvar na TV</button></form></div>", `
               <label>PIN da lista (opcional)<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"></label>
               <button>Salvar lista</button></form></details>
