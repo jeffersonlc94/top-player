@@ -2070,6 +2070,24 @@ input[type="checkbox"]:focus-visible {
   outline-offset: 4px;
   box-shadow: 0 0 0 7px var(--accent);
 }
+.license-dialog {
+  color: var(--text, #fff);
+  width: min(90vw, 54rem);
+  max-height: 85vh;
+}
+.license-dialog::backdrop {
+  background: #000a;
+}
+.license-dialog > button {
+  position: sticky;
+  top: 0;
+}
+.license-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.5;
+}
 .details-header > .close {
   display: block;
   margin: 0 0 1rem;

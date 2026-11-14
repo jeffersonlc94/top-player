@@ -3,6 +3,8 @@
 <tizen:application id="TopPlayer1.TopPlayer" package="TopPlayer1" required_version="8.0"/>
 <content src="index.html"/><name>TOP PLAYER</name><icon src="icon.png"/><tizen:profile name="tv-samsung"/>
 <tizen:privilege name="http://tizen.org/privilege/internet"/><tizen:privilege name="http://developer.samsung.com/privilege/network.public"/><tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+<tizen:privilege name="http://tizen.org/privilege/filesystem.read"/>
+<tizen:privilege name="http://tizen.org/privilege/externalstorage"/>
 <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
 <access origin="*" subdomains="true"/>
 <tizen:content-security-policy>default-src 'self'; script-src 'self' $WEBAPIS; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data: blob:; connect-src https: http:; media-src https: http: blob:; object-src 'self'; base-uri 'self'</tizen:content-security-policy>

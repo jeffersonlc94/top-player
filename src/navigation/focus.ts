@@ -77,7 +77,7 @@ export function installRemote(back: () => void) {
       back();
       return;
     }
-    const root = document.querySelector('[role="dialog"]') || document;
+    const root = document.querySelector('dialog[open], [role="dialog"]') || document;
     const active = document.activeElement as HTMLElement;
     const settingsGroup = active?.closest(".settings-content,.settings-tabs");
     const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";

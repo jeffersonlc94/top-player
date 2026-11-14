@@ -6,6 +6,8 @@ import { useStore } from "../app/store";
 import { db } from "../database/db";
 import { SourceSettings } from "./SourceSettings";
 import { ColorPicker } from "../components/ColorPicker";
+import { ImportFile } from "../components/ImportFile";
+import { importVpnProfile, localVpnProfile } from "../vpn/localProfile";
 import { Subtitle } from "../components/Subtitle";
 import { deviceIdentity } from "../services/device";
 import { formatsFor, formatLabels } from "../player/formats";
@@ -25,6 +27,7 @@ const tabs = [
   "VPN",
   "Dispositivo",
   "Armazenamento",
+  "TMDB",
   "Sobre",
 ];
 export function SettingsScreen({
@@ -51,6 +54,10 @@ export function SettingsScreen({
   const [allowedFormats, setAllowedFormats] = useState(
     new Set<StreamFormat>(["auto"]),
   );
+  const licenseDialog = useRef<HTMLDialogElement>(null);
+  const [localProfile, setLocalProfile] = useState<Awaited<ReturnType<typeof localVpnProfile>>>(null);
+  const profile = localProfile || vpnProfile;
+  const licenseTrigger = useRef<HTMLButtonElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   useEffect(() => {
     requestAnimationFrame(() =>
@@ -60,7 +67,20 @@ export function SettingsScreen({
     );
   }, []);
   useEffect(() => {
+    if (tab !== "VPN") return;
+    let active = true;
+    void localVpnProfile().then((value) => { if (active) setLocalProfile(value); })
+      .catch(() => { if (active) setNotice("Não foi possível abrir o perfil WireGuard salvo."); });
+    return () => { active = false; };
+  }, [tab]);
+  useEffect(() => {
     const back = (e: Event) => {
+      const dialog = screen.current?.querySelector<HTMLDialogElement>("dialog[open]");
+      if (dialog) {
+        e.preventDefault();
+        dialog.close();
+        return;
+      }
       if (!tab) return;
       e.preventDefault();
       const name = tab;
@@ -558,27 +578,14 @@ export function SettingsScreen({
                       Limpar EPG desta fonte
                     </button>
                   </div>
-                  <label>
-                    Importar arquivo XMLTV
-                    <input
-                      type="file"
-                      accept=".xml,.xmltv"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file)
-                          void run(async () => {
-                            if (file.size > 64 * 1048576) throw Error();
-                            const { importEpg } =
-                              await import("../epg/refresh");
-                            const count = await importEpg(
-                              selectedSource,
-                              new Response(file),
-                            );
-                            setNotice(`${count} programas importados`);
-                          });
-                      }}
-                    />
-                  </label>
+                  <ImportFile label="Importar arquivo XMLTV" accept=".xml,.xmltv"
+                    maxBytes={64 * 1048576} onImport={async (file) => {
+                      const { importEpg } = await import("../epg/refresh");
+                      const count = await importEpg(selectedSource, new Response(file));
+                      useStore.setState({ epg: await db.epg.limit(4000).toArray() });
+                      setNotice(`${count} programas importados`);
+                    }}
+                  />
                 </form>
               ) : (
                 <p>Adicione uma fonte primeiro.</p>
@@ -643,11 +650,11 @@ export function SettingsScreen({
                 Verificar conexão real
               </button>
               <h3>Perfil WireGuard</h3>
-              {vpnProfile && (
+              {profile && (
                 <p>
-                  Perfil importado: {vpnProfile.name} ·{" "}
-                  {vpnProfile.addresses.join(", ")} ·{" "}
-                  {vpnProfile.peers
+                  Perfil importado: {profile.name} ·{" "}
+                  {profile.addresses.join(", ")} ·{" "}
+                  {profile.peers
                     .map((p) => p.endpoint)
                     .filter(Boolean)
                     .join(", ")}
@@ -655,11 +662,13 @@ export function SettingsScreen({
                   Chave privada oculta. Consulte a conexão real no gateway.
                 </p>
               )}
-              <p>
-                Envie o arquivo .conf pelo painel no navegador. Chaves privadas
-                ficam ocultas. Ativação exige gateway com controle WireGuard
-                habilitado e permissões no servidor.
-              </p>
+              <ImportFile label="Importar perfil WireGuard (.conf)" accept=".conf"
+                maxBytes={65536} onImport={async (file) => {
+                  setLocalProfile(await importVpnProfile(await file.text(), file.name));
+                  setNotice("Perfil WireGuard salvo na TV.");
+                }}
+              />
+              <p>Para ativar o túnel, use um gateway com controle WireGuard habilitado.</p>
               <p>
                 Quando a fonte exige gateway, o app não muda silenciosamente
                 para conexão direta.
@@ -697,6 +706,9 @@ export function SettingsScreen({
           {tab === "Armazenamento" && (
             <section>
               <h2>Armazenamento e cache</h2>
+              <button onClick={() => setNotice(JSON.stringify(performanceSummary()))}>
+                Diagnóstico de carregamento
+              </button>
               <p>
                 As capas são buscadas diretamente pela TV e guardadas em tamanho
                 reduzido. Ao entrar em Filmes ou Séries, as próximas capas da
@@ -766,37 +778,8 @@ export function SettingsScreen({
               <p>{estimate}</p>
             </section>
           )}
-          {tab === "Sobre" && (
+          {tab === "TMDB" && (
             <section>
-              <h2>TOP PLAYER 1.10.0</h2>
-              <button
-                onClick={() => setNotice(JSON.stringify(performanceSummary()))}
-              >
-                Diagnóstico de carregamento
-              </button>
-              <p>
-                Inclui melhorias inspiradas em Tizen-IPTV-Player, Copyright ©
-                2026 Rusty24h, licença MIT.
-              </p>
-              <button onClick={() => setNotice(thirdPartyLicense)}>
-                Licença de terceiros
-              </button>
-              <p>Desenvolvido por: Jefferson Leite Costa</p>
-              <p>
-                Reprodutor pessoal para Samsung Smart TV · Tizen 8, 9 e 10 como
-                alvo.
-              </p>
-              <p>
-                {(window as any).webapis?.avplay
-                  ? "Samsung AVPlay disponível"
-                  : "Reprodução HTML5 no navegador"}
-              </p>
-              <p className="technical">{navigator.userAgent}</p>
-              <p>
-                Credenciais locais ficam no armazenamento do dispositivo sem
-                criptografia própria. O diagnóstico não mostra senhas ou URLs
-                sensíveis.
-              </p>
               <h3>Metadados adicionais</h3>
               <label>
                 <input
@@ -807,20 +790,35 @@ export function SettingsScreen({
                 />{" "}
                 Sincronizar filmes e séries com o TMDB
               </label>
-              <label>
-                Token de leitura TMDB (Bearer)
-                <input
-                  type="password"
-                  value={settings.tmdbToken}
-                  onChange={(e) => save({ tmdbToken: e.target.value })}
-                />
-              </label>
+              <p>Cadastre o token TMDB no painel web da TV. Abra Configurações → Dispositivo para ver o endereço e a Device Key.</p>
+              <p>{settings.tmdbToken ? "Token cadastrado." : "Token pendente."}</p>
               {tmdbStatus && <p role="status">{tmdbStatus}</p>}
               <p>
                 Quando ativado, o TMDB tem prioridade nos títulos encontrados.
                 Desative para voltar aos dados da lista. Este produto usa a API
                 TMDB, mas não é endossado ou certificado pelo TMDB.
               </p>
+            </section>
+          )}
+          {tab === "Sobre" && (
+            <section>
+              <h2>TOP PLAYER 1.10.0</h2>
+              <p>Desenvolvido por Jefferson Leite Costa.</p>
+              <h3>Créditos e licenças</h3>
+              <p>Tizen-IPTV-Player · Copyright © 2026 Rusty24h · Licença MIT</p>
+              <button ref={licenseTrigger} onClick={() => licenseDialog.current?.showModal()}>
+                Licença de terceiros
+              </button>
+              <dialog ref={licenseDialog} className="modal license-dialog"
+                aria-labelledby="license-title"
+                onClose={() => licenseTrigger.current?.focus()}>
+                <h3 id="license-title">Licença de terceiros</h3>
+                <button autoFocus onClick={() => licenseDialog.current?.close()}>
+                  Fechar licença
+                </button>
+                <pre className="license-text">{thirdPartyLicense}</pre>
+              </dialog>
+              <p>Este produto usa a API TMDB e não é endossado nem certificado pelo TMDB.</p>
               <a
                 href="https://www.themoviedb.org"
                 target="_blank"

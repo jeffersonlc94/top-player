@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { useStore } from "../app/store";
 import type { Media } from "../models";
 import { searchMetadata, tmdbDetails } from "./metadata";
-import { exactMetadataMatch } from "./metadataMatching";
+import { matchTmdbTitle } from "./metadataMatching";
 
 export function withTmdb(item: Media, enabled: boolean): Media {
   if (!enabled || !item.tmdb || item.episode ||
       (item.kind !== "movie" && item.kind !== "series")) return item;
+  const { id: _tmdbId, ...metadata } = item.tmdb;
   return {
     ...item,
-    ...Object.fromEntries(Object.entries(item.tmdb).filter(([, value]) =>
+    ...Object.fromEntries(Object.entries(metadata).filter(([, value]) =>
       Array.isArray(value) ? value.length > 0 : value != null && value !== "",
     )),
   };
@@ -34,7 +35,7 @@ export function useTmdbSync(ready: boolean, enabled: boolean, token: string) {
       const { items, sources, settings } = useStore.getState();
       const activeSources = new Set(sources.filter((source) => source.enabled).map((source) => source.id));
       const queue = items.filter((item) =>
-        activeSources.has(item.sourceId) && !item.episode && !item.tmdb &&
+        activeSources.has(item.sourceId) && !item.episode && !item.tmdb?.id &&
         (item.kind === "movie" || item.kind === "series") &&
         !unmatched.current.has(item.id),
       ).sort((a, b) => Number(!!a.image) - Number(!!b.image) || b.added - a.added);
@@ -47,7 +48,7 @@ export function useTmdbSync(ready: boolean, enabled: boolean, token: string) {
         }, 25000);
         try {
           const results = await searchMetadata(item, settings, signal);
-          const match = exactMetadataMatch(results, item);
+          const match = matchTmdbTitle(results, item);
           if (match) {
             const tmdb = await tmdbDetails(match.id, match.type, settings, signal);
             if (!signal.aborted)

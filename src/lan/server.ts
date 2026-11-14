@@ -4,8 +4,10 @@ import { useStore } from "../app/store";
 import { db } from "../database/db";
 import { deviceIdentity } from "../services/device";
 import { sourceConfiguration } from "../security/configuration";
+import { importVpnProfile, localVpnProfile } from "../vpn/localProfile";
 import { TvPairing } from "./pairing";
-import { phonePage, phoneScript } from "./page";
+import { normalizeMac } from "./mac";
+import { tvPanelPage, tvPanelScript } from "./page";
 
 export const pairing = new TvPairing();
 export const useTvNetwork = create<{
@@ -96,15 +98,16 @@ export function useTvNetworkServer(enabled: boolean) {
           "",
         );
         if (r.method === "GET" && r.path === "/") {
-          body = phonePage;
+          body = tvPanelPage;
           contentType = "text/html; charset=utf-8";
         } else if (r.method === "GET" && r.path === "/panel.js") {
-          body = phoneScript;
+          body = tvPanelScript;
           contentType = "text/javascript; charset=utf-8";
         } else if (r.method === "GET" && r.path === "/api/health") {
           body = { app: "TOP PLAYER", version: "1.10.0", server: "tv" };
         } else if (r.path === "/api/pair" && r.method === "POST") {
-          const { deviceKey } = JSON.parse(r.body);
+          const { mac, deviceKey } = JSON.parse(r.body);
+          const tvMac = normalizeMac(identity.mac);
           if (retryAt && Date.now() >= retryAt) {
             failedKeys = 0;
             retryAt = 0;
@@ -112,11 +115,14 @@ export function useTvNetworkServer(enabled: boolean) {
           if (retryAt) {
             status = 429;
             body = { error: "Muitas tentativas. Aguarde um minuto." };
-          } else if (typeof deviceKey !== "string" ||
+          } else if (!tvMac) {
+            status = 503;
+            body = { error: "A TV não disponibilizou o endereço MAC. Confira a conexão de rede da TV." };
+          } else if (normalizeMac(mac) !== tvMac || typeof deviceKey !== "string" ||
                      deviceKey.trim() !== identity.pin) {
             if (++failedKeys >= 5) retryAt = Date.now() + 60000;
             status = 403;
-            body = { error: "Device Key incorreta." };
+            body = { error: "Endereço MAC ou Device Key incorretos." };
           } else {
             const access = pairing.claim(null, true);
             pairing.approve(access.session, true);
@@ -129,12 +135,36 @@ export function useTvNetworkServer(enabled: boolean) {
           publishRequests();
         } else if (!pairing.authorized(token)) {
           status = 403;
-          body = { error: "Autorize este celular na TV." };
+          body = { error: "Conecte-se com a Device Key da TV." };
+        } else if (r.path === "/api/tmdb" && r.method === "GET") {
+          const { tmdbToken, tmdbEnabled } = useStore.getState().settings;
+          body = { configured: Boolean(tmdbToken), enabled: tmdbEnabled };
+        } else if (r.path === "/api/tmdb" && r.method === "POST") {
+          const { token: value, enabled } = JSON.parse(r.body);
+          if (typeof value !== "string" || value.length > 4096 || typeof enabled !== "boolean")
+            throw Error();
+          const tmdbToken = value.trim().replace(/^Bearer\s+/i, "");
+          await useStore.getState().configure({
+            tmdbEnabled: enabled,
+            ...(tmdbToken ? { tmdbToken } : {}),
+          });
+          body = { saved: true };
+        } else if (r.path === "/api/vpn" && r.method === "GET") {
+          const profile = await localVpnProfile();
+          body = { name: profile?.name || useStore.getState().vpnProfile?.name || "" };
+        } else if (r.path === "/api/vpn" && r.method === "POST") {
+          const { config, name } = JSON.parse(r.body);
+          try {
+            await importVpnProfile(config, typeof name === "string" ? name : "WireGuard");
+            body = { saved: true };
+          } catch {
+            status = 400;
+            body = { error: "Não foi possível importar o perfil. Confira o arquivo WireGuard .conf." };
+          }
         } else if (r.path === "/api/sources" && r.method === "GET") {
+          const sources = await db.sources.toArray();
           body = {
-            sources: useStore
-              .getState()
-              .sources.map((s) => ({ id: s.id, name: s.name, type: s.type })),
+            sources: sources.map((s) => ({ id: s.id, name: s.name, type: s.type })),
           };
         } else if (r.path === "/api/sources" && r.method === "POST") {
           if (useStore.getState().busy || useStore.getState().catalogLoading)
@@ -157,6 +187,43 @@ export function useTvNetworkServer(enabled: boolean) {
           });
           void useStore.getState().refresh(source);
           body = { saved: true };
+        } else if (r.path === "/api/sources/details" && r.method === "POST") {
+          const { id } = JSON.parse(r.body);
+          if (typeof id !== "string") throw Error();
+          const source = await db.sources.get(id);
+          if (!source) {
+            status = 404;
+            body = { error: "Lista não encontrada na TV." };
+          } else {
+            const { name, url, username, password, epg } = source;
+            body = { name, url, username, password, epg };
+          }
+        } else if (r.path === "/api/sources/edit" && r.method === "POST") {
+          const { id, name, url, username, password, epg, clearEpg } = JSON.parse(r.body);
+          const store = useStore.getState();
+          if (store.busy || store.catalogLoading) {
+            status = 409;
+            body = { error: "Aguarde a atualização atual da TV terminar." };
+          } else {
+            const previous = await db.sources.get(id);
+            if (!previous) throw Error();
+            const nextUrl = url || previous.url;
+            const parsed = new URL(nextUrl);
+            const validated = sourceConfiguration({
+              ...previous, name, url: nextUrl, allowHttp: previous.allowHttp || parsed.protocol === "http:",
+              username: username ?? ((url && parsed.searchParams.get("username")) || previous.username),
+              password: password ?? ((url && parsed.searchParams.get("password")) || previous.password),
+              epg: clearEpg === "on" ? "" : epg || previous.epg,
+            });
+            const { categories, catalogRevision, importReport, classificationVersion } = previous;
+            const updated = { ...validated, categories, catalogRevision, importReport, classificationVersion };
+            await db.sources.put(updated);
+            useStore.setState((state) => ({ sources: state.sources.map((source) => source.id === id ? updated : source) }));
+            if (updated.enabled && (updated.url !== previous.url || updated.username !== previous.username ||
+                updated.password !== previous.password || updated.epg !== previous.epg))
+              void useStore.getState().refresh(updated);
+            body = { saved: true };
+          }
         } else {
           status = 404;
           body = { error: "Página não encontrada." };

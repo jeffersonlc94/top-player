@@ -1,6 +1,6 @@
 import { TVSelect } from "../components/TVSelect";
 import { epgIndex, channelProgrammes, currentNext } from "../epg/association";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Media } from "../models";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
@@ -11,6 +11,7 @@ import {
   supportsMetadata,
   sourceEpisodes,
   sourceMetadata,
+  tmdbSeasonImages,
 } from "../services/metadata";
 import { nowNext } from "../epg/xmltv";
 import { formatsFor, formatLabels } from "../player/formats";
@@ -64,6 +65,36 @@ export function Details({
     }
     return counts;
   }, [related]);
+  const [seasonArtwork, setSeasonArtwork] = useState<{
+    key: string;
+    images: Map<number, string>;
+  }>();
+  const tmdbId = latest.kind === "series" && !latest.episode ? latest.tmdb?.id : undefined;
+  const seasonKey = `${tmdbId}:${season}`;
+  const seasonCache = useRef(new Map<string, Map<number, string>>());
+  useEffect(() => {
+    if (!settings.tmdbEnabled || !settings.tmdbToken.trim() || !tmdbId) return;
+    const cached = seasonCache.current.get(seasonKey);
+    if (cached) {
+      setSeasonArtwork({ key: seasonKey, images: cached });
+      return;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    void tmdbSeasonImages(tmdbId, season, settings.tmdbToken, controller.signal)
+      .then((images) => {
+        if (!controller.signal.aborted) {
+          seasonCache.current.set(seasonKey, images);
+          setSeasonArtwork({ key: seasonKey, images });
+        }
+      })
+      .catch(() => {})
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [settings.tmdbEnabled, settings.tmdbToken, tmdbId, season, seasonKey]);
   const source = sources.find((s) => s.id === latest.sourceId);
   useEffect(() => {
     if (
@@ -360,12 +391,18 @@ export function Details({
                   {related
                     .filter((m) => m.season === season)
                     .slice(episodePage * 20, (episodePage + 1) * 20)
-                    .map((m) => (
+                    .map((m) => {
+                      const tmdbImage = settings.tmdbEnabled && seasonArtwork?.key === seasonKey
+                        ? seasonArtwork?.images.get(m.episode!)
+                        : undefined;
+                      const image = tmdbImage ||
+                        (m.image && episodeImageCounts.get(m.image) === 1 ? m.image : undefined);
+                      return (
                       <div className="episode" key={m.id}>
                         <div className="episode-summary">
-                          {m.image && episodeImageCounts.get(m.image) === 1 && (
+                          {image && (
                             <div className="episode-image">
-                              <PosterImage url={m.image} />
+                              <PosterImage url={image} />
                             </div>
                           )}
                           <div className="episode-copy">
@@ -408,7 +445,8 @@ export function Details({
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   {related.filter((m) => m.season === season).length > 20 && (
                     <div className="actions episode-pages">
                       <button

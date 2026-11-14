@@ -16,3 +16,20 @@ export function exactMetadataMatch(rows: any[], item: Media) {
   );
   return candidates.length === 1 ? candidates[0] : undefined;
 }
+
+export function matchTmdbTitle<T extends { title: string; originalTitle: string; year: string }>(
+  rows: T[],
+  item: Media,
+): T | undefined {
+  const title = item.series || item.title;
+  const wanted = normalized(title);
+  const year = item.year || title.match(/\(((?:19|20)\d{2})\)\s*$/)?.[1];
+  if (!wanted) return;
+  const matches = rows.filter((row) =>
+    [row.title, row.originalTitle].some((name) => normalized(name) === wanted),
+  );
+  const candidates = year
+    ? matches.filter((row) => row.year === year)
+    : matches;
+  return candidates.length === 1 ? candidates[0] : undefined;
+}

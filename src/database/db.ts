@@ -54,6 +54,7 @@ class Database extends Dexie {
     end: number;
   }>;
   settings!: Table<{ id: string; value: Settings }>;
+  vpnProfiles!: Table<{ id: string; name: string; config: string }>;
   constructor() {
     super("top-player");
     this.version(1).stores({
@@ -75,6 +76,7 @@ class Database extends Dexie {
       media:
         "id,sourceId,kind,category,tvgId,lastWatched,added,[sourceId+kind+externalId],[sourceId+kind+categoryId]",
     });
+    this.version(7).stores({ vpnProfiles: "id" });
   }
 }
 export const db = new Database();

@@ -74,7 +74,7 @@ function tick() {
         continue;
       }
       if (size < 0) continue;
-      if (c.data.length + size > 65536) {
+      if (c.data.length + size > 147456) {
         respond(fd, 413, "{}");
         continue;
       }
@@ -114,7 +114,7 @@ function tick() {
       invalid ||
       !Number.isSafeInteger(length) ||
       length < 0 ||
-      length > 48000 ||
+      length > 139264 ||
       headers["transfer-encoding"] ||
       headers.host !== origin.slice(7) ||
       (headers.origin && headers.origin !== origin)

@@ -154,8 +154,8 @@ export async function searchMetadata(
   signal = AbortSignal.timeout(12000),
 ) {
   if (!settings.tmdbEnabled || !settings.tmdbToken)
-    throw Error("Ative o TMDB e configure seu token em Sobre.");
-  const type = item.kind === "series" ? "tv" : "movie";
+    throw Error("Ative o TMDB e configure seu token na aba TMDB.");
+  const type: "tv" | "movie" = item.kind === "series" ? "tv" : "movie";
   const title =
     item.series || item.title.replace(/\s*\((19|20)\d{2}\)\s*/g, " ").trim();
   const url = new URL(`https://api.themoviedb.org/3/search/${type}`);
@@ -180,6 +180,7 @@ export async function searchMetadata(
     id: Number(r.id),
     type,
     title: String(r.title || r.name || ""),
+    originalTitle: String(r.original_title || r.original_name || ""),
     year: String(r.release_date || r.first_air_date || "").slice(0, 4),
     image: r.poster_path
       ? `https://image.tmdb.org/t/p/w500${r.poster_path}`
@@ -203,6 +204,7 @@ export async function tmdbDetails(
   if (!response.ok) throw Error("Metadados indisponíveis");
   const r = await response.json();
   return {
+    id,
     description: r.overview || undefined,
     image: r.poster_path
       ? `https://image.tmdb.org/t/p/w500${r.poster_path}`
@@ -216,4 +218,27 @@ export async function tmdbDetails(
     director: r.credits?.crew?.find((p: any) => p.job === "Director")?.name,
     rating: Number(r.vote_count) > 0 ? Number(r.vote_average) : undefined,
   };
+}
+
+export async function tmdbSeasonImages(
+  id: number,
+  season: number,
+  token: string,
+  signal: AbortSignal,
+) {
+  const response = await fetch(
+    `https://api.themoviedb.org/3/tv/${id}/season/${season}?language=pt-BR`,
+    { headers: { Authorization: `Bearer ${token.trim()}` }, signal },
+  );
+  if (!response.ok) throw Error("Miniaturas indisponíveis");
+  const data = await response.json();
+  const images = new Map<number, string>();
+  for (const episode of Array.isArray(data.episodes) ? data.episodes : []) {
+    if (Number.isInteger(episode.episode_number) &&
+        typeof episode.still_path === "string" &&
+        /^\/[\w.-]+$/.test(episode.still_path)) {
+      images.set(episode.episode_number, `https://image.tmdb.org/t/p/w300${episode.still_path}`);
+    }
+  }
+  return images;
 }
