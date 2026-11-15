@@ -1,15 +1,53 @@
 import { db } from "../database/db";
-const inflight = new Map<string, Promise<Blob>>();
+type ImageJob = {
+  controller: AbortController;
+  consumers: number;
+  foreground: boolean;
+  request?: Promise<Blob>;
+};
+const inflight = new Map<string, ImageJob>();
+const failedImages = new Set<string>();
+export const imageFailed = (url?: string) => !!url && failedImages.has(url);
+export function markImageFailed(url: string) {
+  if (failedImages.size >= 256)
+    failedImages.delete(failedImages.values().next().value!);
+  failedImages.add(url);
+}
+export const markImageLoaded = (url: string) => failedImages.delete(url);
+let revision = 0;
+const listeners = new Set<() => void>();
+export const imageCacheRevision = () => revision;
+export function subscribeImageCache(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+export const invalidateImage = (url: string) => db.images.delete(url);
+export async function resetImageCache() {
+  await db.images.clear();
+  failedImages.clear();
+  revision++;
+  for (const job of inflight.values()) job.controller.abort();
+  inflight.clear();
+  listeners.forEach((listener) => listener());
+}
 let active = 0;
 let lastPrune = 0,
   storedSincePrune = 0;
-const waiting: (() => void)[] = [];
-async function slot() {
-  if (active >= 2) await new Promise<void>((resolve) => waiting.push(resolve));
-  active++;
+const waiting: { job: ImageJob; resolve: () => void }[] = [];
+async function slot(job: ImageJob) {
+  if (active >= 2)
+    await new Promise<void>((resolve) => waiting.push({ job, resolve }));
+  else active++;
   return () => {
-    active--;
-    waiting.shift()?.();
+    if (waiting.length) {
+      const foreground = waiting.findIndex(
+        ({ job }) => job.foreground && !job.controller.signal.aborted,
+      );
+      const [next] = waiting.splice(Math.max(0, foreground), 1);
+      next.resolve();
+    } else active--;
   };
 }
 export async function pruneImages(maxBytes: number) {
@@ -24,7 +62,45 @@ export async function pruneImages(maxBytes: number) {
     size -= row.size;
   }
 }
-async function loadImage(url: string, _signal: AbortSignal, maxBytes: number) {
+const maxImageSize = 4 * 1024 * 1024;
+
+async function readImage(response: Response) {
+  if (Number(response.headers.get("content-length")) > maxImageSize)
+    throw Error();
+  const type = response.headers.get("content-type")?.split(";")[0].trim();
+  if (!type?.startsWith("image/")) throw Error();
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const blob = await response.blob();
+    if (!blob.size || blob.size > maxImageSize) throw Error();
+    return blob;
+  }
+  const chunks: BlobPart[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxImageSize) {
+        void reader.cancel().catch(() => {});
+        throw Error();
+      }
+      chunks.push(new Uint8Array(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (!size) throw Error();
+  return new Blob(chunks, { type });
+}
+
+async function loadImage(
+  url: string,
+  maxBytes: number,
+  generation: number,
+  job: ImageJob,
+) {
   const parsed = new URL(url);
   if (
     !["https:", "http:"].includes(parsed.protocol) ||
@@ -32,34 +108,30 @@ async function loadImage(url: string, _signal: AbortSignal, maxBytes: number) {
     parsed.password
   )
     throw Error();
-  const cached = await db.images.get(url);
+  const cached = await db.images.get(url).catch(() => undefined);
   if (cached) {
-    const blob = await compactImage(cached.blob);
-    await db.images.update(url, {
-      touched: Date.now(),
-      ...(blob.size < cached.size ? { blob, size: blob.size } : {}),
-    });
-    return blob;
+    void db.images.update(url, { touched: Date.now() }).catch(() => {});
+    return cached.blob;
   }
-  const release = await slot();
+  const release = await slot(job);
   const timeoutController = new AbortController();
   const abort = () => timeoutController.abort();
 
   const timeout = setTimeout(abort, 15000);
+  const signal = job.controller.signal;
+  signal.addEventListener("abort", abort, { once: true });
   try {
+    if (signal.aborted) throw new DOMException("Capa cancelada", "AbortError");
     const response = await fetch(url, {
       signal: timeoutController.signal,
       credentials: "omit",
       referrerPolicy: "no-referrer",
     });
-    if (
-      !response.ok ||
-      !response.headers.get("content-type")?.startsWith("image/")
-    )
-      throw Error();
-    const original = await response.blob();
-    if (original.size > 4 * 1024 * 1024) throw Error();
+    if (!response.ok) throw Error();
+    const original = await readImage(response);
+    if (signal.aborted) throw new DOMException("Capa cancelada", "AbortError");
     const blob = await compactImage(original);
+    if (signal.aborted || generation !== revision) return blob;
     try {
       await db.images.put({
         url,
@@ -80,6 +152,7 @@ async function loadImage(url: string, _signal: AbortSignal, maxBytes: number) {
     return blob;
   } finally {
     clearTimeout(timeout);
+    signal.removeEventListener("abort", abort);
 
     release();
   }
@@ -121,36 +194,53 @@ export function compactImage(blob: Blob): Promise<Blob> {
   return work;
 }
 
-/** Foreground cards share this work; stop adding jobs as soon as selection changes. */
 export async function prefetchImages(
   urls: string[],
   signal: AbortSignal,
   maxBytes = 8 * 1048576,
 ) {
-  let next = 0;
-  await Promise.all(
-    [0, 1].map(async () => {
-      while (!signal.aborted && next < urls.length) {
-        const url = urls[next++];
-        try {
-          await cachedImage(url, signal, maxBytes);
-        } catch {}
-      }
-    }),
-  );
+  for (const url of urls) {
+    if (signal.aborted) return;
+    try {
+      await cachedImage(url, signal, maxBytes, false);
+    } catch {}
+  }
 }
 
-/** Shared work survives card unmounts and is saved for the next visit. */
+/** Keep one request per URL and promote shared prefetch work when its card becomes visible. */
 export function cachedImage(
   url: string,
   signal: AbortSignal,
   maxBytes: number,
+  foreground = true,
 ) {
-  let request = inflight.get(url);
-  if (!request) {
-    request = loadImage(url, signal, maxBytes);
-    inflight.set(url, request);
-    void request.finally(() => inflight.delete(url)).catch(() => {});
+  if (signal.aborted)
+    return Promise.reject(new DOMException("Capa cancelada", "AbortError"));
+  const existing = inflight.get(url);
+  const job: ImageJob =
+    existing && !existing.controller.signal.aborted
+      ? existing
+      : { controller: new AbortController(), consumers: 0, foreground };
+  job.consumers++;
+  job.foreground ||= foreground;
+  const unsubscribe = () => signal.removeEventListener("abort", cancel);
+  const cancel = () => {
+    job.consumers--;
+    unsubscribe();
+    queueMicrotask(() => {
+      if (!job.consumers) job.controller.abort();
+    });
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  if (!job.request) {
+    job.request = loadImage(url, maxBytes, revision, job);
+    inflight.set(url, job);
+    void job.request
+      .finally(() => {
+        if (inflight.get(url) === job) inflight.delete(url);
+      })
+      .catch(() => {});
   }
-  return request;
+  void job.request.finally(unsubscribe).catch(() => {});
+  return job.request;
 }

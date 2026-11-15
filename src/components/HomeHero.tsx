@@ -1,4 +1,3 @@
-import { useAutomaticMetadata } from "../services/automaticMetadata";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Media } from "../models";
 import { PosterImage } from "../components/PosterImage";
@@ -36,7 +35,6 @@ export function HomeHero({
   useEffect(() => {
     if (!selected && featured) setSelected(featured.id);
   }, [featured?.id, selected]);
-  useAutomaticMetadata(featured ? [featured] : []);
   const advance = (direction: number) => {
     if (!pool.length) return;
     const index = pool.findIndex((m) => m.id === featured?.id);

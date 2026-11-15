@@ -58,6 +58,7 @@ export function settingsConfiguration(input: unknown): Partial<Settings> {
     theme: ["black", "graphite"],
     player: ["auto", "html5"],
     streamFormat: ["auto", "ts", "hls", "mp4", "dash"],
+    clockFormat: ["24h", "12h"],
   };
   for (const [k, allowed] of Object.entries(enums))
     if (v[k] !== undefined) {
@@ -69,6 +70,7 @@ export function settingsConfiguration(input: unknown): Partial<Settings> {
     "probeLanguages",
     "autoNext",
     "restoreSection",
+    "showClock",
     "tmdbEnabled",
     "gatewayEnabled",
   ])

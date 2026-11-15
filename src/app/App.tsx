@@ -1,15 +1,14 @@
 import { useTvNetworkServer } from "../lan/server";
-import { useCatalogArtwork } from "../services/catalogArtwork";
 import { sharedPosterUrls, usablePoster } from "../services/artwork";
 import { useTmdbSync, withTmdb } from "../services/tmdbSync";
-import { prefetchImages } from "../cache/images";
 import { Icon } from "../components/Icon";
 import { HomeHero } from "../components/HomeHero";
+import { HeaderClock } from "../components/HeaderClock";
 import { useShallow } from "zustand/react/shallow";
 import { startManagement } from "../services/managementClient";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "./store";
-import { deferAutomaticCatalogRefresh } from "../performance/tasks";
+import { isTizenTv } from "../performance/tasks";
 import { closeDiagnosticSession, recordDiagnostic } from "../performance/sessionLog";
 import { SettingsScreen } from "../screens/Settings";
 import { LiveTV } from "../screens/LiveTV";
@@ -19,6 +18,7 @@ import { Details } from "../screens/Details";
 import { Player } from "../screens/Player";
 import { Keyboard } from "../components/Keyboard";
 import { MediaCard } from "../components/MediaCard";
+import { PausePosterLoading } from "../components/PosterImage";
 import { installRemote } from "../navigation/focus";
 import {
   receiveProvisioning,
@@ -47,6 +47,9 @@ export function App() {
     message,
     busy,
     catalogLoading,
+    catalogProgress,
+    firstImport,
+    failedImport,
   } = useStore(
     useShallow((s) => ({
       items: s.items,
@@ -60,6 +63,9 @@ export function App() {
       message: s.message,
       busy: s.busy,
       catalogLoading: s.catalogLoading,
+      catalogProgress: s.catalogProgress,
+      firstImport: s.firstImport,
+      failedImport: s.failedImport,
     })),
   );
   const [section, setSection] = useState("Início"),
@@ -74,12 +80,15 @@ export function App() {
     [liveReturn, setLiveReturn] = useState<{ id: string }>(),
     [exit, setExit] = useState(false),
     [notice, setNotice] = useState(""),
-    [loaded, setLoaded] = useState(false);
+    [loaded, setLoaded] = useState(false),
+    [bootFailure, setBootFailure] = useState(false),
+    [bootAttempt, setBootAttempt] = useState(0);
   const playingRef = useRef(playing);
+  const lastNavigation = useRef(0);
+  const startupRef = useRef<HTMLDivElement>(null);
   playingRef.current = playing;
   useTvNetworkServer(settingsReady && settings.tvNetworkEnabled);
-  useCatalogArtwork(settingsReady && !catalogLoading && !busy && !playing, section);
-  const tmdbStatus = useTmdbSync(loaded && !catalogLoading && !busy, settings.tmdbEnabled, settings.tmdbToken);
+  const tmdbStatus = useTmdbSync(loaded && !catalogLoading && !busy && !playing && !detail && section === "Configurações", settings.tmdbEnabled && settings.tmdbLibrarySync, settings.tmdbToken);
   const previous = useRef<HTMLElement | null>(null),
     liveRows = useRef<Media[]>([]),
     previousChannel = useRef<Media | null>(null),
@@ -146,23 +155,6 @@ export function App() {
     () => [...movies].sort((a, b) => b.added - a.added).slice(0, 12),
     [movies],
   );
-  useEffect(() => {
-    if (!loaded || catalogLoading) return;
-    const controller = new AbortController();
-    const state = useStore.getState();
-    const enabled = new Set(state.sources.filter((source) => source.enabled).map((source) => source.id));
-    const covers = state.items
-      .filter((item) => item.kind === "series" && !item.episode && enabled.has(item.sourceId))
-      .sort((a, b) => b.added - a.added)
-      .slice(0, 36)
-      .flatMap((item) => item.image && /^https?:\/\//i.test(item.image) ? [item.image] : []);
-    void prefetchImages(
-      [...new Set(covers)],
-      controller.signal,
-      Math.min(state.settings.cacheMB * 0.25, 8) * 1048576,
-    );
-    return () => controller.abort();
-  }, [loaded, catalogLoading]);
   const recentSeries = useMemo(
     () =>
       series
@@ -175,8 +167,8 @@ export function App() {
   useEffect(() => {
     void (async () => {
       try {
-        const source = await receiveProvisioning();
         await load();
+        const source = await receiveProvisioning();
         const current = useStore.getState();
         if (current.settings.restoreSection)
           setSection(current.settings.lastSection);
@@ -192,18 +184,14 @@ export function App() {
             items: state.items.filter((m) => m.sourceId === source.id).length,
             programmes: state.epg.filter((p) => p.sourceId === source.id)
               .length,
-            result: state.message.startsWith("Falha") ? "source-error" : "ok",
+            result: state.failedImport ? "source-error" : "ok",
           });
         }
       } catch {
-        useStore.setState({ settingsReady: true });
-        setNotice(
-          "Não foi possível abrir a biblioteca local. Reinicie o aplicativo.",
-        );
-        setLoaded(true);
+        setBootFailure(true);
       }
     })();
-  }, []);
+  }, [bootAttempt]);
   useEffect(() => startManagement(), []);
   useEffect(() => {
     if (!settingsReady) return;
@@ -211,36 +199,53 @@ export function App() {
     document.documentElement.style.setProperty("--accent", settings.accent);
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.accent, settings.theme, settingsReady]);
+  const opening = !loaded || firstImport;
   useEffect(() => {
-    if (loaded) navRef.current?.querySelector<HTMLElement>("button")?.focus();
-  }, [loaded]);
+    if (!opening) navRef.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [opening]);
+  useEffect(() => {
+    if (opening) startupRef.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [opening, busy, failedImport, bootFailure]);
+  useEffect(() => {
+    const onInput = () => { lastNavigation.current = Date.now(); };
+    document.addEventListener("keydown", onInput, true);
+    document.addEventListener("pointerdown", onInput, true);
+    return () => {
+      document.removeEventListener("keydown", onInput, true);
+      document.removeEventListener("pointerdown", onInput, true);
+    };
+  }, []);
   useEffect(() => {
     const attempts = new Map<string, number>();
     const t = setInterval(() => {
       const state = useStore.getState();
-      if (document.hidden || state.busy || state.catalogLoading) return;
-      const source = state.sources.find(
+      if (document.hidden || state.busy || state.catalogLoading || playingRef.current || state.firstImport ||
+          Date.now() - lastNavigation.current < 3000) return;
+      const largeTvCatalog = isTizenTv() && state.items.length > 30000;
+      const source = !largeTvCatalog && state.sources.find(
         (s) =>
           s.enabled &&
-          ((s.type !== "direct" &&
-            (s.classificationVersion ?? 0) < 2 &&
-            Date.now() - (attempts.get(s.id) || 0) > 300000) ||
-            (s.interval > 0 &&
-              Date.now() - (s.updated || 0) > s.interval * 3600000)),
+          s.interval > 0 &&
+          Date.now() - (attempts.get(s.id) || 0) > 300000 &&
+          Date.now() - (s.updated || 0) >= s.interval * 3600000,
       );
-      if (source && !playingRef.current && !deferAutomaticCatalogRefresh(state.items.length)) {
+      if (source) {
         attempts.set(source.id, Date.now());
-        void state.refresh(source);
+        void state.refresh(source, true);
       } else {
         const epgSource = state.sources.find(
           (s) =>
             s.enabled &&
             s.epg &&
-            Date.now() - (s.epgUpdated || 0) > 4 * 3600000,
+            Date.now() - (s.epgUpdated || 0) > 4 * 3600000 &&
+            Date.now() - (attempts.get("epg:" + s.id) || 0) > 300000,
         );
-        if (epgSource) void state.updateEpg(epgSource);
+        if (epgSource) {
+          attempts.set("epg:" + epgSource.id, Date.now());
+          void state.updateEpg(epgSource);
+        }
       }
-    }, 60000);
+    }, 2000);
     return () => clearInterval(t);
   }, []);
   const stop = () => setPlaying(null);
@@ -309,6 +314,7 @@ export function App() {
       setNotice("A fonte não forneceu URL de reprodução.");
       return;
     }
+    useStore.getState().pauseBackgroundImport();
     previous.current = document.activeElement as HTMLElement;
     setPresentation(preview ? "preview" : "fullscreen");
     setPlaying({ item: m, startAt });
@@ -362,16 +368,35 @@ export function App() {
         </div>
       </section>
     ) : null;
-  if (!loaded) {
+  if (opening) {
     return (
-      <div className="startup-screen" role="status">
+      <div className="startup-screen" ref={startupRef}>
         <strong>TOP PLAYER</strong>
-        <span className="startup-spinner" aria-hidden="true" />
-        <span>Carregando sua biblioteca…</span>
+        {!bootFailure && (!failedImport || busy) && (
+          <div className="startup-progress">
+            <progress aria-label="Carregamento do catálogo" max={100} value={catalogProgress} />
+            {catalogProgress !== undefined && <span>{catalogProgress}%</span>}
+          </div>
+        )}
+        <span role="status">{bootFailure ? "Não foi possível abrir a biblioteca local." :
+          message || "Carregando sua biblioteca…"}</span>
+        {bootFailure && <button onClick={() => {
+          setBootFailure(false);
+          setBootAttempt((attempt) => attempt + 1);
+        }}>Tentar novamente</button>}
+        {firstImport && busy && <button onClick={() => useStore.getState().cancelImport()}>Cancelar importação</button>}
+        {failedImport && !busy && <>
+          <button onClick={() => void refresh(failedImport)}>Tentar novamente</button>
+          <button onClick={() => {
+            useStore.setState({ firstImport: false, failedImport: undefined });
+            navigate("Configurações", "Listas IPTV");
+          }}>Gerenciar fontes</button>
+        </>}
       </div>
     );
   }
   return (
+    <PausePosterLoading.Provider value={!!playing && presentation === "fullscreen"}>
     <div
       className={`shell ${["TV ao Vivo", "Filmes", "Séries", "Favoritos", "Pesquisar", "Configurações"].includes(section) ? "immersive-section" : ""} section-${section === "TV ao Vivo" ? "live" : "library"}`}
     >
@@ -413,9 +438,10 @@ export function App() {
               ? "BEM-VINDO AO SEU ESPAÇO"
               : section.toUpperCase()}
           </span>
-          <span>
-            TOP PLAYER <b>TV</b>
-          </span>
+          <div className="topline-brand">
+            <span>TOP PLAYER <b>TV</b></span>
+            {settings.showClock && <HeaderClock format={settings.clockFormat} />}
+          </div>
         </div>
         {section === "Início" && (
           <>
@@ -496,6 +522,7 @@ export function App() {
             key="movies"
             title="Filmes"
             items={movies}
+            prefetch={!playing && !detail && !busy}
             onSelect={select}
           />
         )}
@@ -504,6 +531,8 @@ export function App() {
             key="series"
             title="Séries"
             items={series}
+            sharedPosters={sharedPosters}
+            prefetch={!playing && !detail && !busy}
             onSelect={select}
           />
         )}
@@ -512,6 +541,7 @@ export function App() {
             key="favorites"
             title="Favoritos"
             items={favorites}
+            prefetch={!playing && !detail && !busy}
             onSelect={select}
             searchable
           />
@@ -529,6 +559,7 @@ export function App() {
               ? `Carregando biblioteca · ${items.length.toLocaleString("pt-BR")} registros disponíveis`
               : message) ||
             "Reprodutor pessoal · Seu conteúdo, sua experiência"}
+          {failedImport && !busy && <button onClick={() => void refresh(failedImport)}>Tentar novamente</button>}
         </footer>
       </main>
       {detail && !playing && (
@@ -598,5 +629,6 @@ export function App() {
         </div>
       )}
     </div>
+    </PausePosterLoading.Provider>
   );
 }

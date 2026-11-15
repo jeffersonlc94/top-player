@@ -10,16 +10,12 @@ import { importReport } from "./diagnostics";
 import { identifyFormat } from "../player/formats";
 import type { Media, Source } from "../models";
 import { validUrl } from "../security/urls";
+import { posterUrl, usablePoster } from "../services/artwork";
 
-function playlistArtwork(meta: Record<string, string>, base: string, live: boolean) {
+function playlistArtwork(meta: Record<string, string>, base: string, live: boolean, title: string) {
   for (const field of live ? ["tvg-logo", "logo", "cover", "poster"] : ["poster", "cover", "tvg-logo", "logo"]) {
-    const value = meta[field]?.trim();
-    if (!value) continue;
-    try {
-      const url = new URL(value, base);
-      if (/^https?:$/.test(url.protocol) && !url.username && !url.password)
-        return url.href;
-    } catch {}
+    const url = posterUrl(meta[field], base);
+    if (url && (live || usablePoster(url, title))) return url;
   }
 }
 export function attributes(line: string) {
@@ -163,7 +159,7 @@ export async function parseM3U(
             ? retainedMeta
             : undefined,
           url,
-          image: playlistArtwork(meta, source.url, kind === "live"),
+          image: playlistArtwork(meta, source.url, kind === "live", title),
           description:
             meta["description"] || meta["plot"] || meta["tvg-description"],
           year: meta["year"] || meta["release-date"]?.slice(0, 4),
@@ -218,6 +214,9 @@ export async function parseM3U(
           seriesId: id,
           classification: m.classification,
           classificationVersion: CLASSIFICATION_VERSION,
+          ...(m.classificationMeta?.["series-id"] ? {
+            classificationMeta: { "series-id": m.classificationMeta["series-id"] },
+          } : {}),
           image: m.image,
           added: Date.now(),
         });

@@ -4,6 +4,7 @@ import { timeSlice } from "../performance/tasks";
 import type { ImportOptions } from "./importing";
 import type { Source, Media } from "../models";
 import { request, validUrl } from "../security/urls";
+import { posterUrl, sharedPosterUrls, usablePoster } from "../services/artwork";
 export async function xtream(
   source: Source,
   action = "",
@@ -26,11 +27,22 @@ export async function xtream(
   }).toString();
   return (await request(url.href, signal)).json();
 }
+export function accountExpiration(value: unknown): Source["expiresAt"] {
+  if (value === null) return null;
+  if (typeof value !== "number" && (typeof value !== "string" || !/^\d+$/.test(value.trim())))
+    return undefined;
+  const seconds = Number(value);
+  const timestamp = seconds * 1000;
+  if (Number.isSafeInteger(seconds) && seconds > 0 && Number.isFinite(new Date(timestamp).getTime()))
+    return timestamp;
+}
+
 export async function importXtream(s: Source, options: ImportOptions = {}) {
   const cooperate = timeSlice();
   const auth = await xtream(s, "", {}, options.signal);
   if (![1, "1", true].includes(auth.user_info?.auth))
     throw Error("Problema de autorização");
+  s.expiresAt = accountExpiration(auth.user_info.exp_date);
   const items: Media[] = [];
   s.categories = [];
   let input = 0,
@@ -64,6 +76,7 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
     options.onCategories?.(kind, [...new Set(names.values())]);
     const rows = await xtream(s, action, {}, options.signal);
     if (!Array.isArray(rows)) throw Error("Catálogo incompatível: " + kind);
+    const availableArtwork: { item: Media; urls: string[] }[] = [];
     let batch: Media[] = [];
     for (const r of rows) {
       options.signal?.throwIfAborted();
@@ -118,7 +131,7 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
         categoryKey: categoryKey(s.id, kind, categoryId || "uncategorized"),
         classification: "xtream-endpoint",
         ...(kind === "series" ? { seriesId: id } : {}),
-        image: r.stream_icon || r.cover,
+        image: kind === "live" ? posterUrl(r.stream_icon || r.cover, s.url) : undefined,
         description: typeof r.plot === "string" ? r.plot : undefined,
         year: r.year ? String(r.year) : undefined,
         added: Date.now(),
@@ -127,6 +140,12 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
         url,
       }, s);
       item.classificationVersion = CLASSIFICATION_VERSION;
+      if (item.kind === "movie" || item.kind === "series") {
+        const urls = [r.cover, r.stream_icon, r.movie_image, r.poster]
+          .map((value) => posterUrl(value, s.url))
+          .filter((url): url is string => !!url);
+        if (urls.length) availableArtwork.push({ item, urls });
+      }
       if (item.kind === "unknown") warnings.push("conflicting-stream-type:" + kind);
       items.push(item);
       batch.push(item);
@@ -136,6 +155,15 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
       }
     }
     options.onBatch?.(batch);
+    function* artwork() {
+      for (const { item, urls } of availableArtwork)
+        for (const image of urls) yield { title: item.title, kind: item.kind, image };
+    }
+    const generic = sharedPosterUrls(artwork());
+    for (const { item, urls } of availableArtwork) {
+      item.image = urls.find((url) => usablePoster(url, item.title, generic));
+      await cooperate();
+    }
   }
   s.importReport = importReport(s, items, input, invalid, duplicates, [
     ...new Set(warnings),
@@ -143,7 +171,9 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
   return items;
 }
 export async function episodes(s: Source, m: Media) {
-  const data = await xtream(s, "get_series_info", { series_id: m.externalId });
+  return episodeRows(s, m, await xtream(s, "get_series_info", { series_id: m.externalId }));
+}
+export function episodeRows(s: Source, m: Media, data: { episodes?: Record<string, unknown> }) {
   const items: Media[] = [];
   for (const [season, rows] of Object.entries(data.episodes || {})) {
     if (!Array.isArray(rows)) continue;

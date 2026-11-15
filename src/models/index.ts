@@ -22,6 +22,7 @@ export interface Media {
   id: string;
   sourceId: string;
   externalId: string;
+  providerId?: string;
   title: string;
   kind: Kind;
   category: string;
@@ -72,6 +73,7 @@ export interface Source {
   kind: Kind;
   allowHttp: boolean;
   interval: number;
+  expiresAt?: number | null;
   updated?: number;
   classificationVersion?: number;
   catalogRevision?: number;
@@ -134,6 +136,7 @@ export interface Settings {
   managerUrl: string;
   managerRevision: number;
   tmdbEnabled: boolean;
+  tmdbLibrarySync: boolean;
   tmdbToken: string;
   initialBuffer: number;
   resumeBuffer: number;
@@ -146,6 +149,8 @@ export interface Settings {
   cacheMB: number;
   lastSection: string;
   restoreSection: boolean;
+  showClock: boolean;
+  clockFormat: "24h" | "12h";
 }
 export const defaults: Settings = {
   homeHighlightsSeconds: 30,
@@ -162,6 +167,7 @@ export const defaults: Settings = {
   managerUrl: "",
   managerRevision: 0,
   tmdbEnabled: false,
+  tmdbLibrarySync: false,
   tmdbToken: "",
   initialBuffer: 0,
   resumeBuffer: 10,
@@ -174,4 +180,6 @@ export const defaults: Settings = {
   cacheMB: 80,
   lastSection: "Início",
   restoreSection: false,
+  showClock: true,
+  clockFormat: "24h",
 };

@@ -1,82 +1,74 @@
-import { useEffect } from "react";
-import { useStore } from "../app/store";
-import { metadataSourceFor, providerCatalogue } from "./metadata";
-import { exactMetadataMatch, normalized } from "./metadataMatching";
-import type { Media } from "../models";
+import { sharedPosterUrls, usablePoster } from "./artwork";
+import {
+  catalogPoster,
+  metadataSourceFor,
+  providerArtworkId,
+  providerCatalogue,
+  sourceMetadata,
+} from "./metadata";
+import { timeSlice } from "../performance/tasks";
+import type { Media, Source } from "../models";
 
-/** One provider catalogue per kind, instead of one request per cover. */
-export function useCatalogArtwork(ready: boolean, section: string) {
-  const catalogLoading = useStore((s) => s.catalogLoading);
-  useEffect(() => {
-    if (!ready || !["Séries", "Filmes"].includes(section)) return;
-    let stopped = false;
-    const run = async () => {
-      const state = useStore.getState();
-      for (const source of state.sources.filter((s) => s.enabled)) {
-        const bridge = metadataSourceFor(source);
-        if (!bridge) continue;
-        for (const kind of [
-          section === "Séries" ? "series" : "movie",
-        ] as const) {
-          if (stopped) return;
-          const items = useStore
-            .getState()
-            .items.filter(
-              (m) =>
-                m.sourceId === source.id &&
-                m.kind === kind &&
-                !m.episode &&
-                m.metadataSource !== "tmdb" &&
-                Date.now() - (m.artworkChecked || 0) > 86400000,
-            );
-          if (
-            !items.some((m) => Date.now() - (m.artworkChecked || 0) > 86400000)
-          )
-            continue;
-          try {
-            const rows = await providerCatalogue(bridge, kind);
-            if (!Array.isArray(rows) || stopped) continue;
-            const index = new Map<string, any[]>();
-            for (const row of rows) {
-              const key = normalized(String(row.name || ""));
-              const list = index.get(key) || [];
-              list.push(row);
-              index.set(key, list);
-            }
-            let changes: { item: Media; changes: Partial<Media> }[] = [];
-            for (let i = 0; i < items.length && !stopped; i++) {
-              const item = items[i];
-              const match = exactMetadataMatch(
-                index.get(normalized(item.series || item.title)) || [],
-                item,
-              );
-              const image = match?.cover;
-              if (typeof image === "string" && /^https?:\/\//.test(image)) {
-                changes.push({
-                  item,
-                  changes: {
-                    image,
-                    artworkChecked: Date.now(),
-                  },
-                });
-              }
-              if (changes.length >= 500) {
-                await useStore.getState().enrich(changes);
-                changes = [];
-              }
-              if (i % 200 === 0) await new Promise((r) => setTimeout(r, 20));
-            }
-            if (changes.length) await useStore.getState().enrich(changes);
-          } catch {
-            /* Per-title metadata and the saved catalogue remain available. */
-          }
-        }
-      }
-    };
-    const timer = setTimeout(() => void run().catch(() => {}), 0);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [ready, section, catalogLoading]);
+export async function findSeriesArtwork(
+  source: Source,
+  item: Media,
+  knownGeneric: ReadonlySet<string> | undefined,
+  signal: AbortSignal,
+) {
+  const bridge = metadataSourceFor(source);
+  if (!bridge || item.kind !== "series" || item.episode) return;
+  const catalogue = await providerCatalogue(bridge, "series", signal).catch(
+    () => undefined,
+  );
+  signal.throwIfAborted();
+  const image =
+    catalogue &&
+    catalogPoster(catalogue, source, item, knownGeneric || new Set());
+  if (image) return { image, artworkChecked: Date.now() };
+  const details = await sourceMetadata(source, item, knownGeneric, signal);
+  return details.image
+    ? { image: details.image, artworkChecked: Date.now() }
+    : undefined;
+}
+
+/** Resolve artwork URLs during M3U import, without downloading images or title details. */
+export async function completeCatalogArtwork(
+  source: Source,
+  items: Media[],
+  signal: AbortSignal,
+  progress: (message: string) => void,
+) {
+  if (source.type !== "m3u") return;
+  const bridge = metadataSourceFor(source);
+  const generic = sharedPosterUrls(items);
+  const cooperate = timeSlice();
+  for (const kind of ["movie", "series"] as const) {
+    const titles = items.filter((item) => item.kind === kind && !item.episode);
+    if (!titles.some((item) => !usablePoster(item.image, item.title, generic)))
+      continue;
+    progress(
+      kind === "movie"
+        ? "Verificando capas dos filmes…"
+        : "Verificando capas das séries…",
+    );
+    const catalogue = bridge
+      ? await providerCatalogue(bridge, kind, signal).catch(() => undefined)
+      : undefined;
+    signal.throwIfAborted();
+    for (const item of titles) {
+      signal.throwIfAborted();
+      const match = catalogue?.match(item, providerArtworkId(source, item));
+      if (match) item.providerId = match.id;
+      if (!usablePoster(item.image, item.title, generic))
+        item.image = catalogue
+          ? catalogPoster(catalogue, source, item, generic)
+          : undefined;
+      await cooperate();
+    }
+  }
+  for (const item of items) {
+    if (item.episode)
+      item.image = usablePoster(item.image, item.series || item.title, generic);
+    await cooperate();
+  }
 }

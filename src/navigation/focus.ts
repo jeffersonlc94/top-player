@@ -46,12 +46,25 @@ function neighboringCard(active: HTMLElement, direction: string) {
   if (!offset) return;
   const next = grid.children[index + offset];
   if (next instanceof HTMLButtonElement && !next.disabled) return next;
-  if (direction === "ArrowDown" && grid.hasAttribute("data-continuous")) {
-    const last = grid.lastElementChild;
-    if (index - column + columns < grid.children.length && last instanceof HTMLButtonElement)
-      return last;
-    return active;
+  if (direction !== "ArrowDown") return;
+  const last = grid.lastElementChild;
+  if (index - column + columns < grid.children.length && last instanceof HTMLButtonElement)
+    return last;
+  const pagination = grid.nextElementSibling;
+  if (!pagination?.matches(".pagination")) return active;
+  const origin = active.getBoundingClientRect();
+  const center = origin.left + origin.width / 2;
+  let closest: HTMLElement = active;
+  let distance = Infinity;
+  for (const button of pagination.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")) {
+    const rect = button.getBoundingClientRect();
+    const nextDistance = Math.abs(rect.left + rect.width / 2 - center);
+    if (nextDistance < distance) {
+      closest = button;
+      distance = nextDistance;
+    }
   }
+  return closest;
 }
 
 export function installRemote(back: () => void) {
@@ -156,6 +169,10 @@ export function installRemote(back: () => void) {
     if (e.defaultPrevented || e.isComposing || !e.key.startsWith("Arrow")) return;
     const root = document.querySelector('dialog[open], [role="dialog"]') || document;
     const active = document.activeElement as HTMLElement;
+    if (e.key === "ArrowDown" && active?.matches(".catalog-screen .pagination button")) {
+      e.preventDefault();
+      return;
+    }
     const verticalGroup = active?.closest(".settings-content,.settings-tabs,.catalog-categories,.live-categories,.live-channels");
     const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
     if (

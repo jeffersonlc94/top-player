@@ -6,6 +6,8 @@ import { useStore } from "../app/store";
 import { db } from "../database/db";
 import { PosterImage } from "../components/PosterImage";
 import { withTmdb } from "../services/tmdbSync";
+import { tmdbMetadata } from "../services/automaticMetadata";
+import { imageFailed } from "../cache/images";
 import { usablePoster } from "../services/artwork";
 
 import {
@@ -47,6 +49,7 @@ export function Details({
       items
         .filter(
           (m) =>
+            m.kind === "series" &&
             m.sourceId === latest.sourceId &&
             (m.seriesId
               ? m.seriesId === (latest.seriesId || latest.id)
@@ -66,6 +69,7 @@ export function Details({
       latest.seriesId,
       latest.id,
       latest.category,
+      latest.sourceId,
     ],
   );
   const episodeImageCounts = useMemo(() => {
@@ -109,18 +113,22 @@ export function Details({
   }, [settings.tmdbEnabled, settings.tmdbToken, tmdbId, season, seasonKey]);
   const source = sources.find((s) => s.id === latest.sourceId);
   useEffect(() => {
+    const failedCover = cover && imageFailed(cover) ? cover : undefined;
     if (
       !source ||
       !supportsMetadata(source) ||
       latest.kind === "live" ||
       latest.kind === "unknown" ||
-      (latest.metadataSource === "provider" && cover &&
+      (latest.metadataSource === "provider" && !failedCover &&
         Date.now() - (latest.metadataChecked || 0) < 3600000)
     )
       return;
     let cancelled = false;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
     setBusy(true);
-    void sourceMetadata(source, latest)
+    const rejected = failedCover ? new Set([...sharedPosters, failedCover]) : sharedPosters;
+    void sourceMetadata(source, latest, rejected, controller.signal)
       .then((changes) => {
         if (!cancelled)
           return patch(
@@ -137,17 +145,37 @@ export function Details({
           );
       })
       .finally(() => {
+        clearTimeout(timeout);
         if (!cancelled) setBusy(false);
       });
     return () => {
       cancelled = true;
+      controller.abort();
+      clearTimeout(timeout);
     };
   }, [item.id]);
-  const refreshEpisodes = async () => {
+  useEffect(() => {
+    if (!settings.tmdbEnabled || !settings.tmdbToken.trim() || latest.tmdb?.id ||
+        latest.episode || (latest.kind !== "movie" && latest.kind !== "series")) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    void tmdbMetadata(latest, settings, controller.signal)
+      .then((tmdb) => {
+        if (tmdb && !controller.signal.aborted) return patch(latest, { tmdb });
+      })
+      .catch(() => {})
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      controller.abort();
+      clearTimeout(timeout);
+    };
+  }, [item.id, settings.tmdbEnabled, settings.tmdbToken]);
+  const refreshEpisodes = async (signal?: AbortSignal, manageBusy = true) => {
     if (!source || !supportsMetadata(source)) return;
-    setBusy(true);
+    if (manageBusy) setBusy(true);
     try {
-      const rows = await sourceEpisodes(source, latest);
+      const rows = await sourceEpisodes(source, latest, signal);
+      if (signal?.aborted) return;
       const old = new Map(useStore.getState().items.map((m) => [m.id, m]));
       const byUrl = new Map(
         related.filter((m) => m.url).map((m) => [m.url, m]),
@@ -190,17 +218,12 @@ export function Details({
           : next[0]?.season || 1,
       );
       if (!rows.length) setNotice("A fonte não disponibilizou episódios.");
-      else
-        sessionStorage.setItem(
-          "episodes-updated:" + latest.id,
-          String(Date.now()),
-        );
     } catch {
-      setNotice(
+      if (!signal?.aborted) setNotice(
         "Não foi possível atualizar os episódios. Os dados salvos foram mantidos.",
       );
     } finally {
-      setBusy(false);
+      if (manageBusy && !signal?.aborted) setBusy(false);
     }
   };
   useEffect(() => {
@@ -208,13 +231,13 @@ export function Details({
       latest.kind !== "series" ||
       latest.episode ||
       !source ||
-      !supportsMetadata(source)
+      !supportsMetadata(source) ||
+      related.length
     )
       return;
-    // Refresh on opening, at most once per hour; existing episodes remain usable.
-    const key = "episodes-updated:" + latest.id;
-    if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 3600000) return;
-    void refreshEpisodes();
+    const controller = new AbortController();
+    void refreshEpisodes(controller.signal);
+    return () => controller.abort();
   }, [item.id]);
   const guideIndex = useMemo(
     () => epgIndex(epg, settings.epgShift),
@@ -226,6 +249,30 @@ export function Details({
       Object.entries(changes).filter(([, v]) => v !== undefined),
     );
     await patch(latest, clean);
+  };
+  const refreshDetails = async (includeEpisodes = false) => {
+    if (!source) return;
+    setNotice("");
+    setBusy(true);
+    const rejected = cover && imageFailed(cover)
+      ? new Set([...sharedPosters, cover]) : sharedPosters;
+    try {
+      const [metadata] = await Promise.allSettled([
+        sourceMetadata(source, latest, rejected, undefined, true).then(async (changes) => {
+          await save(changes);
+          return changes;
+        }),
+        includeEpisodes ? refreshEpisodes(undefined, false) : undefined,
+      ]);
+      if (metadata.status === "rejected")
+        setNotice("Não foi possível atualizar os detalhes da fonte.");
+      else if (!metadata.value.image && (!cover || rejected.has(cover)))
+        setNotice("A fonte não retornou uma capa válida para este título.");
+      else if (!includeEpisodes)
+        setNotice("Metadados da fonte atualizados.");
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <div className="modal-backdrop">
@@ -354,7 +401,26 @@ export function Details({
                 >
                   {latest.favorite ? "★ Remover favorito" : "☆ Favoritar"}
                 </button>
+                <button onClick={() => patch(latest, { watched: !latest.watched })}>
+                  {latest.watched ? "Marcar não assistido" : "Marcar assistido"}
+                </button>
+                {latest.kind !== "live" && (latest.kind !== "series" || latest.episode) &&
+                  source && supportsMetadata(source) && (
+                  <button disabled={busy} onClick={() => void refreshDetails()}>
+                    Atualizar detalhes da fonte
+                  </button>
+                )}
+                {latest.lastWatched && (
+                  <button
+                    onClick={() =>
+                      patch(latest, { position: 0, lastWatched: undefined, watched: false })
+                    }
+                  >
+                    Remover histórico
+                  </button>
+                )}
               </div>
+              {notice && <p role="status">{notice}</p>}
               <p>
                 Formato fornecido:{" "}
                 {formatsFor(latest)
@@ -397,17 +463,15 @@ export function Details({
           )}
           {latest.kind === "series" && !latest.episode && (
             <section ref={episodeSection}>
-              <h2>Temporadas e episódios</h2>
               {source && supportsMetadata(source) && (
                 <button
                   disabled={busy}
-                  onClick={async () => {
-                    await refreshEpisodes();
-                  }}
+                  onClick={() => void refreshDetails(true)}
                 >
-                  Atualizar episódios
+                  Atualizar dados e episódios
                 </button>
               )}
+              <h2>Temporadas e episódios</h2>
               {related.length ? (
                 <>
                   <label>
@@ -512,55 +576,6 @@ export function Details({
               )}
             </section>
           )}
-          <section>
-            <h3>Biblioteca</h3>
-            <div className="actions">
-              {latest.lastWatched && (
-                <button
-                  onClick={() =>
-                    patch(latest, {
-                      position: 0,
-                      lastWatched: undefined,
-                      watched: false,
-                    })
-                  }
-                >
-                  Remover histórico
-                </button>
-              )}
-              <button
-                onClick={() => patch(latest, { watched: !latest.watched })}
-              >
-                {latest.watched ? "Marcar não assistido" : "Marcar assistido"}
-              </button>
-            </div>
-          </section>
-          {latest.kind !== "live" && (
-            <section>
-              <h3>Informações adicionais</h3>
-              <div className="actions">
-                {source && supportsMetadata(source) && (
-                  <button
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      try {
-                        await save(await sourceMetadata(source, latest));
-                        setNotice("Metadados da fonte atualizados.");
-                      } catch {
-                        setNotice("Metadados indisponíveis nesta fonte.");
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    Atualizar detalhes da fonte
-                  </button>
-                )}
-              </div>
-            </section>
-          )}
-          <p role="status">{notice}</p>
         </div>
       </article>
     </div>

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../app/store";
 import type { Media } from "../models";
-import { searchMetadata, tmdbDetails } from "./metadata";
-import { matchTmdbTitle } from "./metadataMatching";
+import { tmdbMetadata } from "./automaticMetadata";
 
 const projections = new WeakMap<Media, Media>();
 export function withTmdb(item: Media, enabled: boolean): Media {
@@ -73,15 +72,8 @@ export function useTmdbSync(ready: boolean, enabled: boolean, token: string) {
             controller.abort();
           }, 25000);
           try {
-            const results = await searchMetadata(item, settings, signal);
-            const match = matchTmdbTitle(results, item);
-            if (match) {
-              const tmdb = await tmdbDetails(
-                match.id,
-                match.type,
-                settings,
-                signal,
-              );
+            const tmdb = await tmdbMetadata(item, settings, signal);
+            if (tmdb) {
               if (!signal.aborted) changes.push({ item, changes: { tmdb } });
             } else {
               unmatched.current.add(item.id);
@@ -99,8 +91,7 @@ export function useTmdbSync(ready: boolean, enabled: boolean, token: string) {
           await new Promise((resolve) => setTimeout(resolve, 750));
         }
       } finally {
-        if (changes.length && !signal.aborted)
-          await useStore.getState().enrich(changes);
+        if (changes.length) await useStore.getState().enrich(changes);
       }
       if (!signal.aborted) setStatus("Sincronização concluída.");
     };

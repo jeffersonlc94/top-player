@@ -223,7 +223,10 @@ export function useTvNetworkServer(enabled: boolean) {
               epg: clearEpg === "on" ? "" : epg || previous.epg,
             });
             const { categories, catalogRevision, importReport, classificationVersion } = previous;
-            const updated = { ...validated, categories, catalogRevision, importReport, classificationVersion };
+            const sameAccount = validated.url === previous.url &&
+              validated.username === previous.username && validated.password === previous.password;
+            const updated = { ...validated, categories, catalogRevision, importReport, classificationVersion,
+              expiresAt: sameAccount ? previous.expiresAt : undefined };
             await db.sources.put(updated);
             useStore.setState((state) => ({ sources: state.sources.map((source) => source.id === id ? updated : source) }));
             if (updated.enabled && (updated.url !== previous.url || updated.username !== previous.username ||

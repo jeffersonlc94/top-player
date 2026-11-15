@@ -1,6 +1,7 @@
 import { useWholeRows } from "../navigation/useWholeRows";
 import { prefetchImages } from "../cache/images";
-import { useAutomaticMetadata } from "../services/automaticMetadata";
+import { findSeriesArtwork } from "../services/catalogArtwork";
+import { isTizenTv } from "../performance/tasks";
 import { TVSelect } from "../components/TVSelect";
 import { useStore } from "../app/store";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,11 +11,15 @@ const titleOrder = new Intl.Collator("pt-BR");
 export function Catalog({
   title,
   items,
+  prefetch,
+  sharedPosters,
   onSelect,
   searchable = false,
 }: {
   title: string;
   items: Media[];
+  prefetch: boolean;
+  sharedPosters?: ReadonlySet<string>;
   onSelect: (m: Media) => void;
   searchable?: boolean;
 }) {
@@ -210,7 +215,7 @@ export function Catalog({
     page,
     Math.max(0, Math.ceil(rows.length / 36) - 1),
   );
-  const continuous = !showCategoriesButton;
+  const continuous = !showCategoriesButton && !isTizenTv();
   const [visibleCount, setVisibleCount] = useState(36);
   const loadMore = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -233,12 +238,80 @@ export function Catalog({
   }, [continuous, visibleCount, rows.length, category, mode, search, sort]);
   const visibleStart = continuous ? 0 : effectivePage * 36;
   const visibleEnd = continuous ? visibleCount : (effectivePage + 1) * 36;
+  const cards = useMemo(() => rows.slice(visibleStart, visibleEnd), [rows, visibleStart, visibleEnd]);
+  const missing = useMemo(() => cards.filter((item) => !item.image && !item.episode), [cards]);
+  const missingSignature = missing.map((item) => item.id).join("\n");
+  const attempts = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (!prefetch || title !== "Séries" || !missing.length || !root.current ||
+        typeof IntersectionObserver !== "function") return;
+    const controller = new AbortController();
+    const pending = new Map<string, Media>();
+    const byId = new Map(missing.map((item) => [item.id, item]));
+    let working = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const work = async () => {
+      if (working || controller.signal.aborted || !pending.size) return;
+      working = true;
+      const batch = [...pending.values()].slice(0, 4);
+      const state = useStore.getState();
+      const changes: { item: Media; changes: Partial<Media>; artworkOnly: boolean }[] = [];
+      try {
+        const ids = new Set(batch.map((item) => item.id));
+        const raw = new Map<string, Media>();
+        for (const item of state.items)
+          if (ids.has(item.id)) {
+            raw.set(item.id, item);
+            if (raw.size === ids.size) break;
+          }
+        for (const selected of batch) {
+          if (controller.signal.aborted) return;
+          if (!pending.delete(selected.id)) continue;
+          if (Date.now() - (attempts.current.get(selected.id) || 0) < 120000) continue;
+          const item = raw.get(selected.id);
+          const source = state.sources.find((source) => source.id === item?.sourceId && source.enabled);
+          if (!source || !item) continue;
+          if (attempts.current.size >= 256) attempts.current.delete(attempts.current.keys().next().value!);
+          attempts.current.set(item.id, Date.now());
+          const metadata = await findSeriesArtwork(source, item, sharedPosters, controller.signal).catch(() => undefined);
+          if (metadata?.image) changes.push({ item, changes: metadata, artworkOnly: true });
+        }
+        if (!controller.signal.aborted && changes.length) await state.enrich(changes);
+      } finally {
+        working = false;
+        if (!controller.signal.aborted && pending.size) schedule();
+      }
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void work().catch(() => {}), 600);
+    };
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.mediaId;
+        const item = id && byId.get(id);
+        if (!item) continue;
+        if (entry.isIntersecting) pending.set(item.id, item);
+        else pending.delete(item.id);
+      }
+      if (pending.size) schedule();
+    });
+    root.current.querySelectorAll<HTMLElement>(".card").forEach((card) => {
+      if (card.dataset.mediaId && byId.has(card.dataset.mediaId)) observer.observe(card);
+    });
+    return () => {
+      observer.disconnect();
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [prefetch, title, missingSignature]);
   const artwork = useMemo(
-    () => rows.slice(effectivePage * 36, (effectivePage + 2) * 36),
-    [rows, effectivePage],
+    () => rows.slice(visibleEnd, visibleEnd + 4),
+    [rows, visibleEnd],
   );
   const artworkSignature = artwork.map((m) => m.image || "").join("\n");
   useEffect(() => {
+    if (!prefetch) return;
     const controller = new AbortController();
     const urls = [
       ...new Set(
@@ -247,9 +320,15 @@ export function Catalog({
           .filter((url): url is string => !!url && /^https?:\/\//.test(url)),
       ),
     ];
-    void prefetchImages(urls, controller.signal);
-    return () => controller.abort();
-  }, [artworkSignature]);
+    const timer = setTimeout(() => {
+      void prefetchImages(urls, controller.signal,
+        Math.min(useStore.getState().settings.cacheMB * 0.25, 8) * 1048576);
+    }, 600);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [artworkSignature, prefetch]);
   useEffect(() => {
     const header = root.current?.querySelector<HTMLElement>(".catalog-header");
     if (!header) return;
@@ -267,9 +346,6 @@ export function Catalog({
       document.documentElement.style.scrollPaddingTop = previous;
     };
   }, []);
-  useAutomaticMetadata(
-    rows.slice(effectivePage * 36, (effectivePage + 1) * 36),
-  );
   return (
     <div
       ref={root}
@@ -418,9 +494,7 @@ export function Catalog({
         </div>
         {rows.length ? (
           <div className="cards" data-continuous={continuous ? "" : undefined}>
-            {rows
-              .slice(visibleStart, visibleEnd)
-              .map((m) => (
+            {cards.map((m) => (
                 <MediaCard key={m.id} item={m} onSelect={onSelect} />
               ))}
           </div>

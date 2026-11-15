@@ -1,7 +1,7 @@
 import { importEpg } from "../epg/refresh";
 import { recordDiagnostic } from "../performance/sessionLog";
 import { create } from "zustand";
-import { db, replaceCatalog, trimCache, loadCatalog } from "../database/db";
+import { db, replaceCatalog, loadCatalog } from "../database/db";
 import {
   defaults,
   subtitleDefaults,
@@ -13,6 +13,7 @@ import {
 import { CLASSIFICATION_VERSION } from "../models/catalog";
 import { contentCounts } from "../providers/diagnostics";
 import { importSource } from "../providers";
+import { completeCatalogArtwork } from "../services/catalogArtwork";
 interface State {
   categoryHints: { sourceId: string; kind: Media["kind"]; name: string }[];
   items: Media[];
@@ -28,6 +29,9 @@ interface State {
   } | null;
   cancelImport: () => void;
   catalogLoading: boolean;
+  catalogProgress?: number;
+  firstImport: boolean;
+  failedImport?: Source;
   saveProgress: (
     m: Media,
     p: Partial<Media>,
@@ -36,21 +40,23 @@ interface State {
   busy: boolean;
   message: string;
   load: () => Promise<void>;
-  refresh: (s: Source) => Promise<void>;
+  refresh: (s: Source, automatic?: boolean) => Promise<void>;
+  pauseBackgroundImport: () => void;
   patch: (m: Media, p: Partial<Media>) => Promise<void>;
   enrich: (
-    changes: { item: Media; changes: Partial<Media> }[],
+    changes: { item: Media; changes: Partial<Media>; artworkOnly?: boolean }[],
   ) => Promise<void>;
   configure: (s: Partial<Settings>) => Promise<void>;
   updateEpg: (s: Source) => Promise<void>;
 }
 let importController: AbortController | undefined;
+let automaticImport = false;
 let settingsWrites: Promise<unknown> = Promise.resolve();
 const writes = new Map<string, Promise<Media>>();
 function persistMedia(m: Media, p: Partial<Media>) {
   const task = (writes.get(m.id) || Promise.resolve())
     .catch(() => {})
-    .then(async () => {
+    .then(() => db.transaction("rw", db.media, async () => {
       const previous = await db.media.get(m.id);
       const original = m.tmdb
         ? useStore.getState().items.find((item) => item.id === m.id) || m
@@ -58,7 +64,7 @@ function persistMedia(m: Media, p: Partial<Media>) {
       const next = { ...original, ...previous, ...p };
       await db.media.put(next);
       return next;
-    });
+    }));
   writes.set(m.id, task);
   void task
     .finally(() => {
@@ -77,7 +83,11 @@ export const useStore = create<State>((set, get) => ({
   vpnProfile: null,
   managerStatus: "Aguardando conexão",
   cancelImport: () => importController?.abort(),
+  pauseBackgroundImport: () => {
+    if (automaticImport) importController?.abort();
+  },
   catalogLoading: false,
+  firstImport: false,
   busy: false,
   message: "",
   load: async () => {
@@ -110,9 +120,16 @@ export const useStore = create<State>((set, get) => ({
       settings: merged,
       settingsReady: true,
       catalogLoading: true,
+      catalogProgress: undefined,
     });
     try {
-      const items = await loadCatalog();
+      const started = Date.now();
+      recordDiagnostic("catalog-read-start");
+      const items = await loadCatalog(undefined, undefined, (done, total) => set({
+        message: `Abrindo catálogo salvo: ${done} / ${total} blocos`,
+        catalogProgress: Math.floor(done / total * 100),
+      }));
+      recordDiagnostic("catalog-read-done", { count: items.length, seconds: Math.round((Date.now() - started) / 1000) });
       set({
         items,
         categoryHints: sources.flatMap((s) =>
@@ -123,23 +140,30 @@ export const useStore = create<State>((set, get) => ({
           })),
         ),
         catalogLoading: false,
+        catalogProgress: undefined,
+        message: "",
       });
     } catch (error) {
-      set({ catalogLoading: false });
+      set({ catalogLoading: false, catalogProgress: undefined });
       throw error;
     }
   },
-  refresh: async (s) => {
+  refresh: async (s, automatic = false) => {
     if (get().busy || get().catalogLoading) return;
-    recordDiagnostic("catalog-start", { count: get().items.length });
+    recordDiagnostic("catalog-start", { count: get().items.length, code: automatic ? "AUTO" : "MANUAL" });
     importController = new AbortController();
+    automaticImport = automatic;
     const signal = importController.signal;
     const candidate = { ...s };
-    let imported: Media[] = [];
+    let committed = false;
+    let imported: Media[] | undefined;
     let lastBatch = 0;
     let received = 0;
     set({
       busy: true,
+      firstImport: !get().items.length,
+      catalogProgress: undefined,
+      failedImport: undefined,
       message: "Atualizando fonte…",
       sources: get().sources.some((x) => x.id === s.id)
         ? get().sources
@@ -163,78 +187,53 @@ export const useStore = create<State>((set, get) => ({
           }),
       });
       imported = items;
+      if (!items.length) throw Error("Catálogo vazio");
+      await completeCatalogArtwork(candidate, items, signal, (message) => set({ message }));
       signal.throwIfAborted();
       const total = items.length;
       candidate.catalogRevision = Date.now();
-      for (const m of items) m.catalogRevision = candidate.catalogRevision;
+      candidate.updated = candidate.catalogRevision;
+      candidate.classificationVersion = CLASSIFICATION_VERSION;
+      for (const item of items) item.catalogRevision = candidate.catalogRevision;
+      set({ message: "Organizando e validando catálogo…" });
       await replaceCatalog(
         s.id,
         items,
-        (done, count) =>
-          set({
-            message: `Salvando catálogo: ${done.toLocaleString("pt-BR")} / ${count.toLocaleString("pt-BR")}`,
-          }),
+        (done, count) => set({
+          message: done === count ? "Concluindo gravação do catálogo…" :
+            `Preparando gravação: ${done.toLocaleString("pt-BR")} / ${count.toLocaleString("pt-BR")}`,
+        }),
         signal,
+        candidate,
       );
-      recordDiagnostic("catalog-saved", { count: total });
+      committed = true;
       items.length = 0;
-      await db.sources.put({
-        ...candidate,
-        classificationVersion: CLASSIFICATION_VERSION,
-        updated: Date.now(),
-      });
-      set({ message: "Organizando cache do catálogo…" });
-      await trimCache(get().settings.cacheMB);
-      await get().load();
+      recordDiagnostic("catalog-saved", { count: total });
+      const saved = await loadCatalog(undefined, s.id, (done, count) => set({
+        message: `Abrindo catálogo validado: ${done} / ${count} blocos`,
+        catalogProgress: Math.floor(done / count * 100),
+      }));
       if (candidate.importReport) {
-        candidate.importReport.stored = contentCounts(
-          get().items.filter(
-            (m) =>
-              m.sourceId === s.id &&
-              m.catalogRevision === candidate.catalogRevision,
-          ),
-        );
+        candidate.importReport.stored = contentCounts(saved.filter(
+          (item) => item.catalogRevision === candidate.catalogRevision,
+        ));
         candidate.importReport.checkedAt = Date.now();
-        if (
-          JSON.stringify(candidate.importReport.counts) !==
-          JSON.stringify(candidate.importReport.stored)
-        )
+        if (JSON.stringify(candidate.importReport.counts) !== JSON.stringify(candidate.importReport.stored))
           candidate.importReport.warnings.push("stored-count-mismatch");
-        await db.sources.update(s.id, { importReport: candidate.importReport });
-        console.info("[TOP PLAYER] import", {
-          protocol: s.type,
-          input: candidate.importReport.input,
-          counts: candidate.importReport.counts,
-          stored: candidate.importReport.stored,
-          categories: candidate.importReport.categories,
-          invalid: candidate.importReport.invalid,
-          duplicates: candidate.importReport.duplicates,
-          warnings: candidate.importReport.warnings,
-        });
-        set({ sources: await db.sources.toArray() });
+        void db.sources.update(s.id, { importReport: candidate.importReport }).catch(() => {});
       }
-      let epgWarning = false;
-      if (candidate.epg) {
-        set({
-          message: `${total.toLocaleString("pt-BR")} itens importados. Atualizando EPG…`,
-        });
-        try {
-          await importEpg(candidate);
-          set({ epg: await db.epg.limit(4000).toArray() });
-        } catch {
-          epgWarning = true;
-        }
-      }
-      set({
-        message: `${total} itens importados${epgWarning ? " · EPG indisponível; catálogo preservado" : ""}`,
-      });
+      set((state) => ({
+        items: [...state.items.filter((item) => item.sourceId !== s.id), ...saved],
+        sources: state.sources.map((source) => source.id === s.id ? candidate : source),
+        message: `${total} itens importados`,
+        firstImport: false,
+      }));
     } catch (error) {
       recordDiagnostic("catalog-error", { code: signal.aborted ? "ABORT" : "IMPORT" });
       const errorName = error instanceof Error ? error.name : "ImportError";
       const storageFull = String((error as any)?.message || "").includes(
         "QuotaExceededError",
       );
-      imported.length = 0;
       console.warn("[TOP PLAYER] import failed", {
         errorType: errorName,
         storageFull,
@@ -242,16 +241,20 @@ export const useStore = create<State>((set, get) => ({
         cancelled: signal.aborted,
       });
       set({
-        message: signal.aborted
+        failedImport: s,
+        message: committed ? "Catálogo salvo. Não foi possível abri-lo." : signal.aborted
           ? "Importação cancelada; catálogo anterior preservado"
           : storageFull
             ? "Armazenamento insuficiente. Catálogo anterior preservado."
             : `Falha na importação (${errorName}). Catálogo anterior preservado.`,
       });
     } finally {
+      if (imported) imported.length = 0;
       importController = undefined;
+      automaticImport = false;
       set({
         busy: false,
+        catalogProgress: undefined,
         categoryHints: get().sources.flatMap((source) =>
           (source.categories || []).map((c) => ({
             sourceId: source.id,
@@ -296,7 +299,13 @@ export const useStore = create<State>((set, get) => ({
       set({ items: get().items.map((i) => (i.id === m.id ? next : i)) });
   },
   enrich: async (changes) => {
-    const originals = new Map(get().items.map((item) => [item.id, item]));
+    const wanted = new Set(changes.map(({ item }) => item.id));
+    const originals = new Map<string, Media>();
+    for (const item of get().items)
+      if (wanted.has(item.id)) {
+        originals.set(item.id, item);
+        if (originals.size === wanted.size) break;
+      }
     const saved: Media[] = [];
     for (let offset = 0; offset < changes.length; offset += 100) {
       const batch = changes.slice(offset, offset + 100);
@@ -307,16 +316,20 @@ export const useStore = create<State>((set, get) => ({
         const previous = await db.media.bulkGet(
           batch.map(({ item }) => item.id),
         );
-        const rows = batch.map(({ item, changes }, i) => ({
-          ...(originals.get(item.id) || item),
-          ...previous[i],
-          ...changes,
-        }));
-        await db.media.bulkPut(rows);
-        saved.push(...rows);
+        const rows = batch.flatMap(({ item, changes, artworkOnly }, i) => {
+          const current = { ...(originals.get(item.id) || item), ...previous[i] };
+          if (artworkOnly && (!originals.has(item.id) || current.image !== item.image || current.metadataSource === "tmdb"))
+            return [];
+          return [{ ...current, ...changes }];
+        });
+        if (rows.length) {
+          await db.media.bulkPut(rows);
+          saved.push(...rows);
+        }
       });
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
+    if (!saved.length) return;
     const byId = new Map(saved.map((m) => [m.id, m]));
     set({ items: get().items.map((m) => byId.get(m.id) || m) });
   },

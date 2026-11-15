@@ -1,6 +1,8 @@
-import { exactMetadataMatch } from "./metadataMatching";
+import { posterUrl, sharedPosterUrls, usablePoster } from "./artwork";
+import { exactMetadataMatch, normalized } from "./metadataMatching";
 import type { Media, Settings, Source } from "../models";
-import { episodes, xtream } from "../providers/XtreamProvider";
+import { accountExpiration, episodeRows, xtream } from "../providers/XtreamProvider";
+import { withRequestTimeout } from "../security/urls";
 const text = (v: unknown) => (typeof v === "string" ? v : undefined);
 const array = (v: unknown) =>
   Array.isArray(v)
@@ -39,29 +41,139 @@ export function providerMetadata(info: any): Partial<Media> {
         : undefined,
   };
 }
+type VodKind = "series" | "movie";
+type CatalogueEntry = {
+  id: string;
+  name: string;
+  year?: string;
+  covers: string[];
+};
+
+export function providerArtworkId(
+  source: Source,
+  item: Media,
+): string | undefined {
+  if (item.kind !== "series" && item.kind !== "movie") return;
+  if (item.kind === "series" && item.episode) return;
+  if (item.providerId && /^\d+$/.test(item.providerId)) return item.providerId;
+  const seriesId =
+    item.kind === "series" && item.classificationMeta?.["series-id"];
+  if (seriesId && /^\d+$/.test(seriesId)) return seriesId;
+  if (
+    /^\d+$/.test(item.externalId) &&
+    (source.type === "xtream" ||
+      (item.kind === "series" && item.metadataSource === "provider"))
+  )
+    return item.externalId;
+  if (item.kind !== "movie" || !item.url) return;
+  try {
+    const url = new URL(item.url);
+    if (url.origin === new URL(source.url).origin)
+      return url.pathname.match(
+        /\/movie\/[^/]+\/[^/]+\/(\d+)(?:\.[a-z0-9]+)?$/i,
+      )?.[1];
+  } catch {}
+}
+
+export function indexProviderCatalogue(
+  rows: any[],
+  source: Source,
+  kind: VodKind,
+) {
+  const byId = new Map<string, CatalogueEntry | null>();
+  const byTitle = new Map<string, CatalogueEntry[]>();
+  const entries: CatalogueEntry[] = [];
+  for (const row of rows) {
+    if (!row || typeof row.name !== "string") continue;
+    const id = String(
+      (kind === "series" ? row.series_id : row.stream_id) ?? "",
+    );
+    if (!/^\d+$/.test(id)) continue;
+    const covers = [row.cover, row.stream_icon, row.movie_image, row.poster]
+      .map((value) => posterUrl(value, source.url))
+      .filter((value): value is string => !!value);
+    const entry = {
+      id,
+      name: row.name,
+      year: row.year || row.releaseDate || row.releasedate,
+      covers,
+    };
+    entries.push(entry);
+    byId.set(id, byId.has(id) ? null : entry);
+    const title = normalized(entry.name);
+    const matches = byTitle.get(title);
+    if (matches) matches.push(entry);
+    else byTitle.set(title, [entry]);
+  }
+  function* artwork() {
+    for (const { name, covers } of entries)
+      for (const image of covers) yield { title: name, kind, image };
+  }
+  const generic = sharedPosterUrls(artwork());
+  return {
+    generic,
+    match(item: Media, id?: string) {
+      if (item.kind !== kind) return;
+      return id ? byId.get(id) || undefined :
+        exactMetadataMatch(
+          byTitle.get(normalized(item.series || item.title)) || [],
+          item,
+        );
+    },
+  };
+}
+export function catalogPoster(
+  catalogue: ReturnType<typeof indexProviderCatalogue>,
+  source: Source,
+  item: Media,
+  knownGeneric: ReadonlySet<string>,
+) {
+  const title = item.series || item.title;
+  const usable = (url: string | undefined) =>
+    usablePoster(url, title, catalogue.generic) &&
+    usablePoster(url, title, knownGeneric);
+  if (
+    usablePoster(item.image, title, knownGeneric) &&
+    usable(posterUrl(item.image, source.url))
+  )
+    return;
+  return catalogue
+    .match(item, providerArtworkId(source, item))
+    ?.covers.find(usable);
+}
 const catalogRequests = new Map<
   string,
-  { expires: number; result: Promise<any[]> }
+  {
+    expires: number;
+    result: Promise<ReturnType<typeof indexProviderCatalogue>>;
+  }
 >();
-export function providerCatalogue(bridge: Source, kind: "series" | "movie") {
-  const key = bridge.id + ":" + kind;
+export function providerCatalogue(bridge: Source, kind: VodKind, signal?: AbortSignal) {
+  const key = JSON.stringify([
+    bridge.id,
+    kind,
+    bridge.url,
+    bridge.username,
+    bridge.password,
+    bridge.updated,
+  ]);
   const cached = catalogRequests.get(key);
   if (cached && cached.expires > Date.now()) return cached.result;
-  const result = xtream(bridge, kind === "series" ? "get_series" : "get_vod_streams")
-    .then((rows) => {
-      if (!Array.isArray(rows)) throw Error("Catálogo de metadados inválido");
-      return rows.map((r) => ({
-        name: r.name,
-        year: r.year || r.releaseDate || r.releasedate,
-        stream_id: r.stream_id,
-        series_id: r.series_id,
-        cover: r.cover || r.stream_icon || r.movie_image,
-      }));
-    });
-  if (catalogRequests.size >= 8) catalogRequests.delete(catalogRequests.keys().next().value!);
-  catalogRequests.set(key, { expires: Date.now() + 600000, result });
+  const result = withRequestTimeout((requestSignal) => xtream(
+    bridge,
+    kind === "series" ? "get_series" : "get_vod_streams",
+    {},
+    requestSignal,
+  ), signal, 15000).then((rows) => {
+    if (!Array.isArray(rows)) throw Error("Catálogo de metadados inválido");
+    return indexProviderCatalogue(rows, bridge, kind);
+  });
+  if (catalogRequests.size >= 8)
+    catalogRequests.delete(catalogRequests.keys().next().value!);
+  const entry = { expires: Infinity, result };
+  catalogRequests.set(key, entry);
   result.catch(() => {
-    if (catalogRequests.get(key)?.result === result) catalogRequests.delete(key);
+    entry.expires = signal?.aborted ? 0 : Date.now() + 60000;
   });
   return result;
 }
@@ -80,74 +192,125 @@ export function metadataSourceFor(source: Source): Source | undefined {
 export function supportsMetadata(source: Source) {
   return !!metadataSourceFor(source);
 }
-export async function sourceMetadata(source: Source, item: Media) {
+export async function sourceExpiration(source: Source) {
   const bridge = metadataSourceFor(source);
-  if (
-    !bridge ||
-    (item.kind !== "movie" && item.kind !== "series")
-  )
-    return {};
-  let externalId = item.externalId;
-  let seriesCover: string | undefined;
-  let directId = "";
-  if (source.type === "m3u" && item.kind === "movie" && item.url)
-    try {
-      const u = new URL(item.url);
-      if (u.origin === new URL(source.url).origin)
-        directId =
-          u.pathname.match(/\/movie\/[^/]+\/[^/]+\/(\d+)\.[a-z0-9]+$/i)?.[1] ||
-          "";
-    } catch {}
-  if (directId) externalId = directId;
-  if ((source.type === "m3u" && !directId) || item.episode) {
-    const match = exactMetadataMatch(await providerCatalogue(bridge, item.kind), item);
-    if (!match) throw Error("Sem correspondencia unica na fonte");
-    if (item.kind === "series" && !item.episode &&
-        typeof match.cover === "string" && /^https?:\/\//i.test(match.cover)) {
-      seriesCover = match.cover;
-    }
-    externalId = String(
-      item.kind === "series" ? match.series_id : match.stream_id,
-    );
-  }
-  const data = await xtream(
-    bridge,
-    item.kind === "series" ? "get_series_info" : "get_vod_info",
-    item.kind === "series" ? { series_id: externalId } : { vod_id: externalId },
+  if (!bridge) return;
+  const { user_info: account } = await withRequestTimeout(
+    (signal) => xtream(bridge, "", {}, signal), undefined, 8000,
   );
+  if (![1, "1", true].includes(account?.auth)) throw Error("Problema de autorização");
+  return accountExpiration(account.exp_date);
+}
+const detailRequests = new Map<string, Promise<any>>();
+function providerDetails(source: Source, kind: VodKind, id: string, signal?: AbortSignal) {
+  const key = JSON.stringify([source.id, source.url, source.updated, kind, id]);
+  const pending = detailRequests.get(key);
+  if (pending) return pending;
+  const request = withRequestTimeout((requestSignal) => xtream(source, kind === "series" ? "get_series_info" : "get_vod_info",
+    kind === "series" ? { series_id: id } : { vod_id: id }, requestSignal), signal);
+  detailRequests.set(key, request);
+  void request.finally(() => detailRequests.delete(key)).catch(() => {});
+  return request;
+}
+export async function sourceMetadata(
+  source: Source,
+  item: Media,
+  knownGeneric?: ReadonlySet<string>,
+  signal?: AbortSignal,
+  recoverArtwork = false,
+): Promise<Partial<Media>> {
+  const bridge = metadataSourceFor(source);
+  if (!bridge || (item.kind !== "movie" && item.kind !== "series")) return {};
+  const kind = item.kind;
+  const directId = providerArtworkId(source, item);
+  let catalogue = directId && (source.catalogRevision || usablePoster(item.image, item.title, knownGeneric)) ? undefined :
+    await providerCatalogue(bridge, kind).catch(
+    () => undefined,
+  );
+  signal?.throwIfAborted();
+  const match = catalogue?.match(item, directId);
+  const currentCover = usablePoster(item.image, item.title, knownGeneric) &&
+    usablePoster(item.image, item.title, catalogue?.generic);
+  const acceptCover = (...values: unknown[]) =>
+    values
+      .map((value) => posterUrl(value, source.url))
+      .find(
+        (url) =>
+          usablePoster(url, item.series || item.title, catalogue?.generic) &&
+          usablePoster(url, item.series || item.title, knownGeneric),
+      );
+  const catalogCover = !currentCover && !item.episode
+    ? acceptCover(...(match?.covers || []))
+    : undefined;
+  const externalId = match?.id || directId;
+  if (!externalId) throw Error("Sem correspondência única na fonte");
+  const recoverCover = async () => {
+    if (catalogCover || !recoverArtwork || currentCover || item.episode || catalogue)
+      return catalogCover;
+    catalogue = await providerCatalogue(bridge, kind).catch(() => undefined);
+    signal?.throwIfAborted();
+    return acceptCover(...(catalogue?.match(item, directId)?.covers || []));
+  };
+  let data;
+  try {
+    data = await providerDetails(bridge, kind, externalId, signal);
+  } catch (error) {
+    const image = await recoverCover();
+    if (image) return { image };
+    throw error;
+  }
+  const identity = kind === "movie" ? data?.movie_data?.name : data?.info?.name;
+  const trustedId =
+    directId && (source.type === "xtream" || item.providerId === directId || match?.id === directId);
   if (
-    directId &&
-    data.movie_data?.name &&
-    !exactMetadataMatch(
-      [{ name: data.movie_data.name, year: data.info?.year }],
-      item,
-    )
-  )
-    throw Error("Metadados de outro titulo");
-  let info = data.info || {};
+    typeof identity === "string" &&
+    item.episode === undefined &&
+    !trustedId &&
+    !exactMetadataMatch([{ name: identity, year: data.info?.year }], item)
+  ) {
+    const image = await recoverCover();
+    if (image) return { image };
+    throw Error("Metadados de outro título");
+  }
+  let info = data?.info || {};
   if (item.episode) {
-    const rows = data.episodes?.[String(item.season)] || [];
+    const rows = data?.episodes?.[String(item.season)] || [];
     const matches = rows.filter(
       (r: any) => Number(r.episode_num) === item.episode,
     );
-    if (matches.length !== 1) throw Error("Episodio ambiguo");
+    if (matches.length !== 1) throw Error("Episódio ambíguo");
     info = matches[0].info || {};
   }
-  const fields = providerMetadata(info);
   return {
-    ...fields,
-    ...(!fields.image && seriesCover ? { image: seriesCover } : {}),
-    ...(item.kind === "series" && !item.episode ? { externalId } : {}),
+    ...providerMetadata(info),
+    image: currentCover ? undefined :
+      acceptCover(
+        info.cover,
+        info.cover_big,
+        info.movie_image,
+        info.stream_icon,
+        info.poster,
+        data?.movie_data?.stream_icon,
+        data?.movie_data?.movie_image,
+        data?.movie_data?.cover,
+      ) || await recoverCover(),
+    ...(!item.episode ? { providerId: externalId } : {}),
     metadataSource: "provider" as const,
     metadataChecked: Date.now(),
   };
 }
-export async function sourceEpisodes(source: Source, item: Media) {
+export async function sourceEpisodes(source: Source, item: Media, signal?: AbortSignal) {
+  if (item.kind !== "series" || item.episode) return [];
   const bridge = metadataSourceFor(source);
   if (!bridge) return [];
-  const metadata =
-    source.type === "m3u" ? await sourceMetadata(source, item) : {};
-  return episodes(bridge, { ...item, ...metadata });
+  const id =
+    providerArtworkId(source, item) ||
+    (source.type === "xtream" ? item.externalId :
+      (await providerCatalogue(bridge, "series")).match(item)?.id);
+  if (!id) return [];
+  signal?.throwIfAborted();
+  const data = await providerDetails(bridge, "series", id, signal);
+  return episodeRows(bridge, { ...item, externalId: id }, data || {});
 }
 export async function refreshedEpisode(source: Source, episode: Media, parent?: Media) {
   if (!episode.episode || !parent || !supportsMetadata(source)) return;

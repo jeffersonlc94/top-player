@@ -6,6 +6,23 @@ export function validUrl(raw: string, allowHttp = false) {
     throw Error("Use HTTPS ou autorize explicitamente HTTP nesta fonte.");
   return u;
 }
+export async function withRequestTimeout<T>(
+  task: (signal: AbortSignal) => Promise<T>,
+  parent?: AbortSignal,
+  ms = 20000,
+) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (parent?.aborted) abort();
+  else parent?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, ms);
+  try {
+    return await task(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    parent?.removeEventListener("abort", abort);
+  }
+}
 export async function request(url: string, signal?: AbortSignal) {
   const r = await fetch(url, {
     signal: signal ?? AbortSignal.timeout(20000),

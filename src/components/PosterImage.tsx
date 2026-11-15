@@ -1,78 +1,137 @@
-import { useEffect, useRef, useState } from "react";
-import { cachedImage } from "../cache/images";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  cachedImage,
+  imageCacheRevision,
+  invalidateImage,
+  markImageFailed,
+  markImageLoaded,
+  subscribeImageCache,
+} from "../cache/images";
 import { useStore } from "../app/store";
+
+type Attempt = { url: string; revision: number; retry: number };
+export const PausePosterLoading = createContext(false);
+
 export function PosterImage({ url }: { url: string }) {
-  const ref = useRef<HTMLImageElement>(null),
-    [resolved, setResolved] = useState<{ url: string; src: string } | null>(
-      null,
-    ),
-    [failed, setFailed] = useState("");
+  const paused = useContext(PausePosterLoading);
+  const ref = useRef<HTMLImageElement>(null);
+  const [resolved, setResolved] = useState<{ attempt: Attempt; src: string }>();
+  const [failed, setFailed] = useState<Attempt>();
+  const [retried, setRetried] = useState<Attempt>();
+  const revision = useSyncExternalStore(
+    subscribeImageCache,
+    imageCacheRevision,
+  );
   const cacheMB = useStore((s) => s.settings.cacheMB);
+  const retry = retried?.url === url && retried.revision === revision ? 1 : 0;
+
   useEffect(() => {
-    const controller = new AbortController();
-    let objectUrl: string | undefined,
-      started = false;
-    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
-    const showOriginal = () => {
-      if (!controller.signal.aborted && /^https?:\/\//i.test(url))
-        setResolved({ url, src: url });
+    if (paused) return;
+    const attempt = { url, revision, retry };
+    let objectUrl: string | undefined;
+    let observer: IntersectionObserver | undefined;
+    let loading: AbortController | undefined;
+    let settled = false;
+    let disposed = false;
+    const start = () => {
+      if (settled || loading || disposed) return;
+      const controller = new AbortController();
+      loading = controller;
+      void cachedImage(
+        url,
+        controller.signal,
+        Math.min(cacheMB * 0.25, 8) * 1048576,
+      )
+        .then((blob) => {
+          if (controller.signal.aborted) return;
+          settled = true;
+          observer?.disconnect();
+          objectUrl = URL.createObjectURL(blob);
+          setFailed((previous) =>
+            previous === attempt ? undefined : previous,
+          );
+          setResolved({ attempt, src: objectUrl });
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          settled = true;
+          observer?.disconnect();
+          setResolved({ attempt, src: url });
+        });
     };
-    setFailed("");
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (started || !entries.some((e) => e.isIntersecting)) return;
-        started = true;
-        observer.disconnect();
-        fallbackTimer = setTimeout(showOriginal, 500);
-        void cachedImage(
-          url,
-          controller.signal,
-          Math.min(cacheMB * 0.25, 8) * 1048576,
-        )
-          .then((blob) => {
-            if (!controller.signal.aborted) {
-              objectUrl = URL.createObjectURL(blob);
-              setFailed("");
-              setResolved({ url, src: objectUrl });
-            }
-          })
-          .catch(() => {
-            if (!controller.signal.aborted && /^https?:\/\//i.test(url))
-              setResolved({ url, src: url });
-            else if (!controller.signal.aborted) setFailed(url);
-          })
-          .finally(() => clearTimeout(fallbackTimer));
-      },
-      { rootMargin: "150px" },
-    );
-    if (ref.current) observer.observe(ref.current);
+    if (typeof IntersectionObserver === "function" && ref.current) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) start();
+          else if (!settled) {
+            loading?.abort();
+            loading = undefined;
+          }
+        },
+        { rootMargin: "60px" },
+      );
+      observer.observe(ref.current);
+    } else start();
     return () => {
-      controller.abort();
-      clearTimeout(fallbackTimer);
-      observer.disconnect();
+      disposed = true;
+      loading?.abort();
+      observer?.disconnect();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [url, cacheMB]);
+  }, [url, cacheMB, revision, retry, paused]);
+
+  useEffect(() => {
+    if (
+      paused ||
+      !failed ||
+      failed.retry ||
+      failed.url !== url ||
+      failed.revision !== revision
+    )
+      return;
+    const timer = setTimeout(() => setRetried(failed), 2000);
+    return () => clearTimeout(timer);
+  }, [failed, url, revision, paused]);
+
+  const current =
+    !paused &&
+    resolved?.attempt.url === url &&
+    resolved.attempt.revision === revision &&
+    resolved.attempt.retry === retry
+      ? resolved
+      : undefined;
+  const unavailable = !!current && failed === current.attempt;
   return (
     <>
       <img
         ref={ref}
-        src={resolved?.url === url && failed !== url ? resolved.src : undefined}
+        src={unavailable ? undefined : current?.src}
         loading="lazy"
         referrerPolicy="no-referrer"
         alt=""
-        style={{
-          visibility:
-            resolved?.url === url && failed !== url ? "visible" : "hidden",
+        style={{ visibility: current && !unavailable ? "visible" : "hidden" }}
+        onLoad={() => {
+          if (current) markImageLoaded(url);
         }}
         onError={() => {
-          if (resolved?.url !== url) return;
-          if (resolved.src !== url && /^https?:\/\//i.test(url))
-            setResolved({ url, src: url });
-          else setFailed(url);
+          if (!current || unavailable) return;
+          if (current.src !== url) {
+            void invalidateImage(url).catch(() => {});
+            setResolved({ attempt: current.attempt, src: url });
+          } else {
+            if (retry) markImageFailed(url);
+            setFailed(current.attempt);
+          }
         }}
       />
-      {failed === url && (
+      {unavailable && (
         <span className="poster-unavailable" aria-label="Capa indisponível">
           ▶
         </span>

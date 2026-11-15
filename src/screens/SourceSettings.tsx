@@ -1,12 +1,15 @@
 import { TVSelect } from "../components/TVSelect";
 import { classify } from "../models/catalog";
 import { ImportFile } from "../components/ImportFile";
-import { deferAutomaticCatalogRefresh } from "../performance/tasks";
 import { useState } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
 import type { Source } from "../models";
 import { importSource } from "../providers";
+import { sourceExpiration, supportsMetadata } from "../services/metadata";
+import { isTizenTv } from "../performance/tasks";
+const sameAccount = (a: Source, b: Source) =>
+  a.type === b.type && a.url === b.url && a.username === b.username && a.password === b.password;
 const fresh = (): Source => ({
   id: crypto.randomUUID(),
   name: "",
@@ -18,12 +21,13 @@ const fresh = (): Source => ({
   interval: 24,
 });
 export function SourceSettings() {
-  const manualRefresh = useStore((state) => deferAutomaticCatalogRefresh(state.items.length));
+  const largeTvCatalog = useStore((state) => isTizenTv() && state.items.length > 30000);
   const { sources, settings, configure, refresh, load, busy, updateEpg } =
     useStore();
   const [form, setForm] = useState<Source | null>(null),
     [message, setMessage] = useState(""),
-    [reportId, setReportId] = useState("");
+    [reportId, setReportId] = useState(""),
+    [checkingExpiration, setCheckingExpiration] = useState("");
   const saved = sources.find((s) => s.id === form?.id);
   const report = sources.find((s) => s.id === reportId)?.importReport;
   const field = (key: keyof Source, value: unknown) =>
@@ -38,6 +42,23 @@ export function SourceSettings() {
       );
     }
   };
+  const checkExpiration = async (source: Source) => {
+    setCheckingExpiration(source.id);
+    setMessage("");
+    try {
+      const expiresAt = await sourceExpiration(source);
+      await db.transaction("rw", db.sources, async () => {
+        const current = await db.sources.get(source.id);
+        if (current && sameAccount(current, source) && current.updated === source.updated)
+          await db.sources.update(source.id, { expiresAt });
+      });
+      useStore.setState({ sources: await db.sources.toArray() });
+    } catch {
+      setMessage("Não foi possível consultar o vencimento. Tente novamente.");
+    } finally {
+      setCheckingExpiration("");
+    }
+  };
   return (
     <>
       <header>
@@ -46,7 +67,7 @@ export function SourceSettings() {
       </header>
       <section>
         <h2>Fontes de conteúdo</h2>
-        {manualRefresh && <p>Para atualizar o catálogo nesta TV, use Atualizar na lista desejada.</p>}
+        {largeTvCatalog && <p>Para atualizar esta biblioteca grande na TV, use Atualizar na fonte desejada.</p>}
         <p>Adicione somente fontes às quais você tenha direito de acesso.</p>
         {busy && (
           <button onClick={() => useStore.getState().cancelImport()}>
@@ -64,6 +85,12 @@ export function SourceSettings() {
                   ? new Date(s.updated).toLocaleString("pt-BR")
                   : "Ainda não importada"}
               </p>
+              {s.type !== "direct" && <p>
+                {s.expiresAt === null ? "Sem vencimento"
+                  : typeof s.expiresAt === "number" ?
+                    `${s.expiresAt < Date.now() ? "Venceu em" : "Vence em"} ${new Date(s.expiresAt).toLocaleDateString("pt-BR")}`
+                    : "Vencimento não informado"}
+              </p>}
             </div>
             <button onClick={() => setForm(s)}>Editar</button>
             {s.importReport && (
@@ -74,6 +101,10 @@ export function SourceSettings() {
             <button disabled={busy} onClick={() => refresh(s)}>
               Atualizar
             </button>
+            {supportsMetadata(s) && <button disabled={busy || !!checkingExpiration}
+              onClick={() => void checkExpiration(s)}>
+              {checkingExpiration === s.id ? "Consultando vencimento…" : "Consultar vencimento"}
+            </button>}
             <button
               onClick={() =>
                 run(async () => {
@@ -113,6 +144,7 @@ export function SourceSettings() {
               void run(async () => {
                 const automatic = {
                   ...form,
+                  expiresAt: saved && sameAccount(saved, form) ? saved.expiresAt : undefined,
                   kind: classify(
                     form.name,
                     form.category || "",

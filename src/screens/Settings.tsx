@@ -5,6 +5,7 @@ import { diagnosticEvents } from "../performance/sessionLog";
 import { lazy, Suspense, useEffect, useRef, useMemo, useState } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
+import { resetImageCache } from "../cache/images";
 import { SourceSettings } from "./SourceSettings";
 import { ColorPicker } from "../components/ColorPicker";
 import { ImportFile } from "../components/ImportFile";
@@ -184,6 +185,19 @@ export function SettingsScreen({
                 </TVSelect>
               </label>
               <p>Português brasileiro · Interface para tela grande</p>
+              <label>
+                <input type="checkbox" role="switch" checked={settings.showClock}
+                  onChange={(e) => save({ showClock: e.target.checked })} />{" "}
+                Mostrar hora e data no cabeçalho
+              </label>
+              {settings.showClock && <label>
+                Formato da hora
+                <TVSelect aria-label="Formato da hora" value={settings.clockFormat}
+                  onChange={(e) => save({ clockFormat: e.target.value === "12h" ? "12h" : "24h" })}>
+                  <option value="24h">24 horas</option>
+                  <option value="12h">12 horas</option>
+                </TVSelect>
+              </label>}
               <label>
                 <input
                   type="checkbox"
@@ -676,12 +690,12 @@ export function SettingsScreen({
                 <button
                   onClick={() =>
                     run(async () => {
-                      await db.images.clear();
-                      setNotice("Imagens em cache removidas.");
+                      await resetImageCache();
+                      setNotice("As capas serão baixadas novamente ao abrir o catálogo.");
                     })
                   }
                 >
-                  Limpar imagens
+                  Recarregar capas
                 </button>
                 <button
                   onClick={() =>
@@ -723,8 +737,13 @@ export function SettingsScreen({
                   checked={settings.tmdbEnabled}
                   onChange={(e) => save({ tmdbEnabled: e.target.checked })}
                 />{" "}
-                Sincronizar filmes e séries com o TMDB
+                Consultar o TMDB ao abrir detalhes
               </label>
+              {settings.tmdbEnabled && <label>
+                <input type="checkbox" role="switch" checked={settings.tmdbLibrarySync}
+                  onChange={(e) => save({ tmdbLibrarySync: e.target.checked })} />
+                Sincronizar toda a biblioteca enquanto estiver em Configurações
+              </label>}
               <p>Cadastre o token TMDB no painel web da TV. Abra Configurações → Dispositivo para ver o endereço e a Device Key.</p>
               <p>{settings.tmdbToken ? "Token cadastrado." : "Token pendente."}</p>
               {tmdbStatus && <p role="status">{tmdbStatus}</p>}

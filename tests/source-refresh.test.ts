@@ -55,9 +55,13 @@ it("preserva catálogo e EPG anterior se a atualização XMLTV falhar", async ()
     busy: false,
   });
   await useStore.getState().refresh(source);
+  expect(request).not.toHaveBeenCalled();
+  await useStore.getState().updateEpg(source);
   expect(useStore.getState().items[0]?.title).toBe("Canal sintético");
   expect(await db.epg.get("old")).toBeDefined();
-  expect(useStore.getState().message).toContain("EPG indisponível");
+  expect(useStore.getState().message).toContain(
+    "programação anterior preservados",
+  );
   expect(useStore.getState().busy).toBe(false);
   expect((await db.sources.get("s"))?.updated).toBeGreaterThan(0);
 });
@@ -168,4 +172,30 @@ it("falha na gravação grande libera a importação e recupera os registros ant
   ).toBe("Anterior 42");
   expect(useStore.getState().message).toContain("Armazenamento insuficiente");
   expect(useStore.getState().busy).toBe(false);
+});
+
+it("altera favorito e progresso durante a gravação sem perder as mudanças", async () => {
+  const { replaceCatalog, loadCatalog } = await import("../src/database/db");
+  const old = {
+    id: "concurrent:42",
+    sourceId: "concurrent",
+    externalId: "42",
+    title: "Filme",
+    kind: "movie" as const,
+    category: "Teste",
+    added: 1,
+    favorite: true,
+    position: 1,
+  };
+  await replaceCatalog(old.sourceId, [{ ...old }]);
+  let update: Promise<unknown> | undefined;
+  await replaceCatalog(old.sourceId, [{ ...old }], (done, total) => {
+    if (done === total)
+      update = db.media.update(old.id, { favorite: false, position: 4321 });
+  });
+  await update;
+  expect((await loadCatalog(undefined, old.sourceId))[0]).toMatchObject({
+    favorite: false,
+    position: 4321,
+  });
 });

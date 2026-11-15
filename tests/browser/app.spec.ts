@@ -101,7 +101,7 @@ test("importa M3U e XMLTV, mostra guia e agrupa episódios", async ({
   await page
     .getByRole("button", { name: "+ Adicionar fonte", exact: true })
     .click();
-  await page.getByLabel("Nome", { exact: true }).fill("Fonte sintética");
+  await page.getByLabel("Nome da lista", { exact: true }).fill("Fonte sintética");
   await page
     .getByLabel("URL", { exact: true })
     .fill("https://media.example/catalog.m3u");
@@ -894,12 +894,14 @@ test("QR aponta para a TV e exige autorização; desligar encerra o acesso", asy
   );
 });
 
-test("séries visíveis atualizam capas e episódios automaticamente sem consulta manual", async ({
+test("séries consultam metadados e episódios ao abrir os detalhes", async ({
   page,
 }) => {
+  const requests: string[] = [];
   await page.route("https://auto.example/player_api.php?*", (route) => {
     const u = new URL(route.request().url());
     const action = u.searchParams.get("action");
+    if (action) requests.push(action);
     const id = u.searchParams.get("series_id");
     return route.fulfill({
       contentType: "application/json",
@@ -969,17 +971,8 @@ test("séries visíveis atualizam capas e episódios automaticamente sem consult
   });
   await page.getByRole("button", { name: "▤ Séries", exact: true }).click();
   await page.locator(".catalog-categories button").first().click();
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        const { db } = await import("/src/database/db.ts" as string);
-        return (await db.media.toArray())
-          .filter((m: any) => m.metadataSource === "provider")
-          .map((m: any) => m.image)
-          .sort();
-      }),
-    )
-    .toEqual(["https://auto.example/10.jpg", "https://auto.example/20.jpg"]);
+  await page.waitForTimeout(850);
+  expect(requests).toEqual([]);
   await page.locator(".card").first().click();
   await expect(
     page.getByText("Primeiro episódio", { exact: false }),
@@ -987,6 +980,7 @@ test("séries visíveis atualizam capas e episódios automaticamente sem consult
   await expect(
     page.getByRole("button", { name: "▶ Assistir episódio", exact: true }).first(),
   ).toBeVisible();
+  expect(requests.filter((action) => action === "get_series_info")).toHaveLength(1);
   await page.getByRole("combobox", { name: "Temporada", exact: true }).focus();
   const episodeRows = page.locator(".details-body .episode");
   const watch = (index: number) => episodeRows.nth(index).getByRole("button", { name: /Assistir episódio/ });

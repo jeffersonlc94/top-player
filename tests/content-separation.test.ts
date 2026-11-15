@@ -4,7 +4,7 @@ import { parseM3U } from "../src/providers/M3UProvider";
 import { episodes, importXtream } from "../src/providers/XtreamProvider";
 import { metadataSourceFor, repairEpisodeUrl } from "../src/services/metadata";
 import { sharedPosterUrls, usablePoster } from "../src/services/artwork";
-import { identifyContent, normalizeMedia } from "../src/models/catalog";
+import { CLASSIFICATION_VERSION, identifyContent, normalizeMedia } from "../src/models/catalog";
 import { db, loadCatalog, replaceCatalog } from "../src/database/db";
 import type { Source } from "../src/models";
 const source: Source = {
@@ -365,4 +365,37 @@ it("reimportação preserva metadados e progresso existentes apenas nos blocos c
   await db.media.update(fresh[0].id, { favorite: false });
   await replaceCatalog(s.id, await parseM3U(text, { ...s }));
   expect((await loadCatalog())[0].favorite).toBe(false);
+});
+
+it("catálogo não transfere capa, favorito ou progresso entre tipos com mesmo nome e endereço", async () => {
+  const s = { ...source };
+  const url = "https://media.example/shared.m3u8";
+  const title = "Mesmo nome";
+  const base = { id: "old-movie", sourceId: s.id, externalId: "42", title, url,
+    kind: "movie" as const, category: "Teste", added: 0, classificationVersion: CLASSIFICATION_VERSION };
+  const movie = { ...base, id: "new-movie" };
+  const series = { ...base, id: "new-series", kind: "series" as const };
+  const episode = { ...series, id: "new-episode", seriesId: series.id, season: 1, episode: 1 };
+  const live = { ...base, id: "new-live", kind: "live" as const };
+  await db.sources.put(s);
+  await db.media.put({ ...base, image: "https://media.example/movie.jpg", favorite: true,
+    position: 1200, artworkChecked: 1 });
+  await replaceCatalog(s.id, [live, series, episode, movie]);
+  const result = new Map((await loadCatalog()).map((row) => [row.id, row]));
+  expect(result.get(movie.id)).toMatchObject({
+    image: "https://media.example/movie.jpg", favorite: true, position: 1200,
+  });
+  for (const { id } of [live, series, episode]) {
+    expect(result.get(id)?.image).toBeUndefined();
+    expect(result.get(id)?.favorite).toBeUndefined();
+    expect(result.get(id)?.position).toBeUndefined();
+  }
+});
+
+it("catálogo rejeita dois registros com a mesma chave em vez de sobrescrever", async () => {
+  const item = { id: "duplicate", sourceId: source.id, externalId: "1", title: "Título",
+    kind: "movie" as const, category: "Filmes", added: 1 };
+  await replaceCatalog(source.id, [item]);
+  await expect(replaceCatalog(source.id, [item, { ...item, kind: "live" }])).rejects.toThrow("duplicado");
+  expect(await loadCatalog()).toEqual([expect.objectContaining({ id: item.id, kind: "movie" })]);
 });

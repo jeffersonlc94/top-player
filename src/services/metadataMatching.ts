@@ -8,28 +8,44 @@ export const normalized = (title: string) =>
     .replace(/\((?:19|20)\d{2}\)/g, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
-export function exactMetadataMatch(rows: any[], item: Media) {
+export function exactMetadataMatch<
+  T extends { name?: string; title?: string; year?: unknown },
+>(rows: T[], item: Media): T | undefined {
   const title = item.series || item.title;
   const wanted = normalized(title);
   const year = item.year || title.match(/\(((?:19|20)\d{2})\)\s*$/)?.[1];
-  const rowYear = (row: any) => String(row.year || "").match(/^(?:19|20)\d{2}/)?.[0] ||
+  const rowYear = (row: T) =>
+    String(row.year || "").match(/^(?:19|20)\d{2}/)?.[0] ||
     String(row.name || row.title || "").match(/\(((?:19|20)\d{2})\)\s*$/)?.[1];
   const candidates = rows.filter(
     (r) =>
       normalized(String(r.name || r.title || "")) === wanted &&
       (!year || !rowYear(r) || rowYear(r) === year),
   );
-  if (year) {
-    const dated = candidates.filter((row) => rowYear(row) === year);
-    if (dated.length) return dated.length === 1 ? dated[0] : undefined;
-  }
-  return candidates.length === 1 ? candidates[0] : undefined;
+  const dated = year ? candidates.filter((row) => rowYear(row) === year) : [];
+  const eligible = dated.length ? dated : candidates;
+  if (eligible.length <= 1) return eligible[0];
+
+  // The provider may list distinct records whose names collapse after normalization.
+  const explicitYear = /\((?:19|20)\d{2}\)\s*$/;
+  const fullTitle = (value: string) =>
+    value
+      .normalize("NFC")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLocaleLowerCase("pt-BR");
+  const literal = eligible.filter(
+    (row) => fullTitle(row.name || row.title || "") === fullTitle(title),
+  );
+  if (literal.length !== 1) return;
+  if (explicitYear.test(title) || eligible.every(
+    (row) => row === literal[0] || explicitYear.test(row.name || row.title || ""),
+  )) return literal[0];
 }
 
-export function matchTmdbTitle<T extends { title: string; originalTitle: string; year: string }>(
-  rows: T[],
-  item: Media,
-): T | undefined {
+export function matchTmdbTitle<
+  T extends { title: string; originalTitle: string; year: string },
+>(rows: T[], item: Media): T | undefined {
   const title = item.series || item.title;
   const wanted = normalized(title);
   const year = item.year || title.match(/\(((?:19|20)\d{2})\)\s*$/)?.[1];
