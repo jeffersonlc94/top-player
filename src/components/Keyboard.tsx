@@ -1,7 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+type KeyboardField = HTMLInputElement | HTMLTextAreaElement;
 export function Keyboard() {
-  const [target, setTarget] = useState<HTMLInputElement | null>(null),
+  const [target, setTarget] = useState<KeyboardField | null>(null),
+    [value, setValue] = useState(""),
     [upper, setUpper] = useState(false);
+  const preview = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!target) return;
+    const update = () => setValue(target.value);
+    target.addEventListener("input", update);
+    return () => target.removeEventListener("input", update);
+  }, [target]);
+  useEffect(() => {
+    if (preview.current) preview.current.scrollTop = preview.current.scrollHeight;
+  }, [value]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (target && (e.key === "Escape" || e.keyCode === 10009)) {
@@ -13,11 +25,13 @@ export function Keyboard() {
       }
       if (
         e.key !== "Enter" ||
-        !(e.target instanceof HTMLInputElement) ||
-        !["text", "url", "password", "search"].includes(e.target.type)
+        !(e.target instanceof HTMLTextAreaElement ||
+          (e.target instanceof HTMLInputElement &&
+            ["text", "url", "password", "search", "email", "tel", "number"].includes(e.target.type)))
       )
         return;
       e.preventDefault();
+      setValue(e.target.value);
       setTarget(e.target);
     };
     document.addEventListener("keydown", handler, true);
@@ -25,12 +39,14 @@ export function Keyboard() {
   }, [target]);
   if (!target) return null;
   const write = (value: string) => {
+    const max = target.maxLength;
     const setter = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      target instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
       "value",
     )?.set;
-    setter?.call(target, value);
+    setter?.call(target, max < 0 ? value : value.slice(0, max));
     target.dispatchEvent(new Event("input", { bubbles: true }));
+    setValue(target.value);
   };
   const close = () => {
     target.focus();
@@ -40,11 +56,11 @@ export function Keyboard() {
     <div className="modal-backdrop keyboard-layer">
       <div role="dialog" className="modal">
         <h2>Teclado</h2>
-        <p>
+        <div className="keyboard-value" ref={preview}>
           {target.type === "password"
-            ? "•".repeat(target.value.length)
-            : target.value || "Digite com as setas e OK"}
-        </p>
+            ? "•".repeat(value.length) || "Digite com as setas e OK"
+            : value || "Digite com as setas e OK"}
+        </div>
         <div className="keyboard">
           {(upper ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ" : "abcdefghijklmnopqrstuvwxyz")
             .concat("0123456789:/._-?=&@%+#")

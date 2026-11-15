@@ -52,6 +52,9 @@ function codec(value?: string) {
       {
         mp4a: "aac",
         "mp4a.40.2": "aac",
+        aacl: "aac",
+        aach: "aac",
+        aacp: "aac",
         "ac-3": "ac3",
         "ec-3": "eac3",
         srt: "subrip",

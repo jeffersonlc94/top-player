@@ -24,11 +24,13 @@ export function Timeline({
   duration,
   onCommit,
   onActivity,
+  onDown,
 }: {
   position: number;
   duration: number;
   onCommit: (ms: number) => Promise<void>;
   onActivity: () => void;
+  onDown: () => void;
 }) {
   const [draft, setDraft] = useState<number | null>(null),
     [pending, setPending] = useState(false),
@@ -95,7 +97,11 @@ export function Timeline({
           if (!pending) reset();
         }}
         onKeyDown={async (e) => {
-          if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            e.stopPropagation();
+            onDown();
+          } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
             e.preventDefault();
             e.stopPropagation();
             if (!duration || pending) return;

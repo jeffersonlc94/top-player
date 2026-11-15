@@ -91,7 +91,6 @@ export function App() {
   const tmdbStatus = useTmdbSync(loaded && !catalogLoading && !busy && !playing && !detail && section === "Configurações", settings.tmdbEnabled && settings.tmdbLibrarySync, settings.tmdbToken);
   const previous = useRef<HTMLElement | null>(null),
     liveRows = useRef<Media[]>([]),
-    previousChannel = useRef<Media | null>(null),
     navRef = useRef<HTMLElement | null>(null);
   const sharedPosters = useMemo(() => sharedPosterUrls(items), [items]);
   const visible = useMemo(() => {
@@ -323,7 +322,6 @@ export function App() {
     const rows = liveRows.current.length ? liveRows.current : live;
     const idx = rows.findIndex((m) => m.id === playing?.item.id);
     if (rows.length) {
-      previousChannel.current = playing?.item || null;
       play(
         rows[(idx + delta + rows.length) % rows.length],
         undefined,
@@ -588,20 +586,6 @@ export function App() {
           upcomingEpisode={upcomingEpisode}
         />
       )}
-      {playing?.item.kind === "live" &&
-        presentation === "fullscreen" &&
-        previousChannel.current && (
-          <button
-            className="previous-channel"
-            onClick={() => {
-              const m = previousChannel.current!;
-              previousChannel.current = playing.item;
-              play(m);
-            }}
-          >
-            Canal anterior
-          </button>
-        )}
       {exit && (
         <div className="modal-backdrop">
           <div className="modal" role="dialog" aria-label="Sair">

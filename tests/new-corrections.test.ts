@@ -105,7 +105,7 @@ test("AVPlay complementa idioma vazio com metadados reais da faixa ativa", async
     await import("../src/player/SamsungAvPlayAdapter");
   const api = {
     getTotalTrackInfo: () => [
-      { type: "AUDIO", index: 0, extra_info: '{"language":"","fourCC":"AAC"}' },
+      { type: "AUDIO", index: 0, extra_info: '{"language":"und","fourCC":"AACL"}' },
     ],
     getCurrentStreamInfo: () => [
       { type: "AUDIO", index: 0, extra_info: '{"language":"eng"}' },
@@ -125,7 +125,7 @@ test("AVPlay complementa idioma vazio com metadados reais da faixa ativa", async
       language: "en",
       label: "Inglês",
       active: true,
-      codec: "AAC",
+      codec: "AACL",
     });
     api.getCurrentStreamInfo = () => {
       throw Error("not ready");

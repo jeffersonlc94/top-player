@@ -15,7 +15,7 @@ import type { Media } from "../models";
 import { useStore } from "../app/store";
 import { SamsungAvPlayAdapter, avplay } from "../player/SamsungAvPlayAdapter";
 import { Html5VideoAdapter } from "../player/Html5VideoAdapter";
-import type { PlayerAdapter } from "../player/PlayerAdapter";
+import type { PlayerAdapter, VideoAspect } from "../player/PlayerAdapter";
 import { retryDelay } from "../player/PlayerAdapter";
 import { formatLabels, identifyFormat, playbackUrl } from "../player/formats";
 import { Subtitle } from "../components/Subtitle";
@@ -39,6 +39,7 @@ export function Player({
   startAt?: number;
 }) {
   const video = useRef<HTMLVideoElement>(null),
+    playbackButton = useRef<HTMLButtonElement>(null),
     host = useRef<HTMLDivElement>(null),
     adapter = useRef<PlayerAdapter | null>(null);
   const [status, setStatus] = useState("Conectando…"),
@@ -51,6 +52,9 @@ export function Player({
     [caption, setCaption] = useState(""),
     [rect, setRect] = useState({ left: 0, top: 0, width: 0, height: 0 }),
     [controls, setControls] = useState(true);
+  const [aspect, setAspect] = useState<VideoAspect>("original");
+  const aspectRef = useRef<VideoAspect>("original");
+  const allowAspect = item.kind === "movie" || item.kind === "series";
   const settings = useStore((s) => s.settings),
     patch = useStore((s) => s.patch),
     statusRef = useRef(status),
@@ -74,7 +78,6 @@ export function Player({
     playbackUrl(item, settings.streamFormat) || "",
     tracks,
     duration,
-    settings.managerUrl,
     item.kind !== "live" && settings.probeLanguages && settings.player === "auto" && !!avplay(),
   );
   const supplementalApplied = useRef<Record<string, number>>({});
@@ -401,6 +404,14 @@ export function Player({
         clearTimeout(timer);
         if (cancelled) return;
         updateRect();
+        if (allowAspect && aspectRef.current !== "original") {
+          try {
+            adapter.current.setAspect?.(aspectRef.current);
+          } catch {
+            aspectRef.current = "original";
+            setAspect("original");
+          }
+        }
         adapter.current.subtitle(
           item.kind !== "live" &&
             (preferences.current.subtitleEnabled ?? captionRef.current.enabled),
@@ -570,6 +581,16 @@ export function Player({
       setStatus("Operação indisponível neste formato");
     }
   };
+  const toggleAspect = () => {
+    const next = ({ original: "fill", fill: "letterbox", letterbox: "original" } as const)[aspectRef.current];
+    try {
+      adapter.current?.setAspect?.(next);
+      aspectRef.current = next;
+      setAspect(next);
+    } catch {
+      setStatus("Proporção indisponível neste formato");
+    }
+  };
   const commitSeek = async (ms: number) => {
     const player = adapter.current;
     if (!player) throw Error();
@@ -652,7 +673,7 @@ export function Player({
       aria-label="Reprodutor"
     >
       <object type="application/avplayer" className="av-object" />
-      <video ref={video} playsInline />
+      <video ref={video} playsInline style={allowAspect && aspect === "fill" ? { objectFit: "fill" } : undefined} />
       {item.kind !== "live" && <Subtitle
         text={caption}
         style={{ ...settings.subtitles, enabled: subtitlesEnabled }}
@@ -719,13 +740,14 @@ export function Player({
             duration={duration}
             onCommit={commitSeek}
             onActivity={() => controlsActivity.current()}
+            onDown={() => playbackButton.current?.focus()}
           />
         )}
         <div className="actions">
           {preview ? (
             <button onClick={onClose}>■ Parar prévia</button>
           ) : (
-            <button className="play-toggle" autoFocus onClick={togglePlayback}>
+            <button ref={playbackButton} className="play-toggle" autoFocus onClick={togglePlayback}>
               {status === "Pausado" ? "Reproduzir" : "Pausar"}
             </button>
           )}
@@ -748,6 +770,11 @@ export function Player({
                   onClick={() => setTrackMenu((v) => !v)}
                 >
                   ⚙ Áudio e legendas
+                </button>
+              )}
+              {allowAspect && (
+                <button onClick={toggleAspect}>
+                  Proporção de tela · {{ original: "Original", fill: "Preencher", letterbox: "Letterbox" }[aspect]}
                 </button>
               )}
               {upcomingEpisode && (

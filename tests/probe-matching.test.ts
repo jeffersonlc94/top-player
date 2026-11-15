@@ -218,3 +218,20 @@ test("a faixa escolhida é preservada quando várias legendas têm o mesmo idiom
   expect(preferredTrack(rows, "TEXT", "pt-BR", 5)?.index).toBe(5);
   expect(preferredTrack(rows, "TEXT", "pt-BR")?.index).toBe(3);
 });
+
+test("AAC da Samsung corresponde ao AAC do arquivo e associa o inglês sem usar a ordem", () => {
+  const duration = 6786000;
+  const audio = [
+    { type: "AUDIO" as const, index: 1, label: "Português", language: "pt", codec: "AACL", channels: 2 },
+    { type: "AUDIO" as const, index: 2, label: "", language: "", codec: "AACL", channels: 2 },
+  ];
+  expect(matchFileTracks(audio, {
+    duration, format: "matroska",
+    tracks: [
+      { type: "AUDIO", codec: "aac", channels: 2, language: "en" },
+      { type: "AUDIO", codec: "aac", channels: 2, language: fileLanguage("por", "Brazilian - por") },
+    ],
+  }, duration)).toEqual([
+    expect.objectContaining({ type: "AUDIO", index: 2, language: "en" }),
+  ]);
+});

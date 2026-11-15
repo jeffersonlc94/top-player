@@ -275,7 +275,7 @@ export function SettingsScreen({
                   checked={settings.probeLanguages}
                   onChange={(e) => save({ probeLanguages: e.target.checked })}
                 />{" "}
-                Identificar idiomas pelo painel local
+                Identificar idiomas diretamente na TV
               </label>
               <p>
                 Consulta metadados do arquivo no computador quando o AVPlay não

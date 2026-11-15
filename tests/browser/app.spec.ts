@@ -60,13 +60,17 @@ test("controle, fonte direta, favorito e persistência", async ({ page }) => {
 test("teclado virtual por OK e restauração por Voltar", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "⌕ Pesquisar" }).click();
-  const input = page.getByPlaceholder("Pesquisar títulos…");
+  const input = page.getByRole("textbox", { name: "Pesquisar por título" });
   await input.focus();
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("heading", { name: "Teclado", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "a", exact: true }).click();
+  await page.getByRole("button", { name: "b", exact: true }).click();
+  await expect(page.locator(".keyboard-value")).toHaveText("ab");
+  await page.getByRole("button", { name: "Apagar", exact: true }).click();
+  await expect(page.locator(".keyboard-value")).toHaveText("a");
   await page.getByRole("button", { name: "b", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(input).toHaveValue("ab");
@@ -212,7 +216,7 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
 }) => {
   await page.addInitScript(() => {
     const w = window as any;
-    w.playerProbe = { opens: 0, seeks: [], state: "NONE", rects: [] };
+    w.playerProbe = { opens: 0, seeks: [], state: "NONE", rects: [], displayModes: [] };
     w.webapis = {
       avplay: {
         open() {
@@ -225,7 +229,7 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
         setDisplayRect(...args: any[]) {
           w.playerProbe.rects.push(args);
         },
-        setDisplayMethod() {},
+        setDisplayMethod(mode: string) { w.playerProbe.displayModes.push(mode); },
         setListener(listener: any) {
           w.playerProbe.listener = listener;
         },
@@ -416,6 +420,7 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   await expect(page.locator(".player-fullscreen")).toBeVisible();
   await expect(page.locator(".player-fullscreen h1 + .player-programme")).toHaveText("Programa atual");
   await expect(page.locator(".player-fullscreen .track-trigger")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Proporção de tela/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator(".player-preview")).toBeVisible();
   expect(await page.evaluate(() => (window as any).playerProbe.opens)).toBe(2);
@@ -470,6 +475,21 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   await page.keyboard.press("ArrowUp");
   await expect(page.locator(".player-fullscreen")).toHaveClass(/show-controls/);
   await expect(slider).toHaveAttribute("aria-valuemax", "600");
+  await slider.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Pausar", exact: true })).toBeFocused();
+  const opensBeforeAspect = await page.evaluate(() => (window as any).playerProbe.opens);
+  await page.getByRole("button", { name: "Proporção de tela · Original" }).click();
+  await expect(page.getByRole("button", { name: "Proporção de tela · Preencher" })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).playerProbe.displayModes.at(-1)))
+    .toBe("PLAYER_DISPLAY_MODE_FULL_SCREEN");
+  await page.getByRole("button", { name: "Proporção de tela · Preencher" }).click();
+  expect(await page.evaluate(() => (window as any).playerProbe.displayModes.at(-1)))
+    .toBe("PLAYER_DISPLAY_MODE_LETTER_BOX");
+  await page.getByRole("button", { name: "Proporção de tela · Letterbox" }).click();
+  expect(await page.evaluate(() => (window as any).playerProbe.displayModes.at(-1)))
+    .toBe("PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO");
+  expect(await page.evaluate(() => (window as any).playerProbe.opens)).toBe(opensBeforeAspect);
   await slider.focus();
   const before = await page.evaluate(() => [
     ...(window as any).playerProbe.seeks,
@@ -1054,44 +1074,30 @@ test("idiomas complementares respeitam índices AVPlay e podem ser desligados se
   page,
 }) => {
   let queries = 0;
-  await page.route(
-    "https://manager.example/api/devices/*/probe",
-    async (route) => {
-      queries++;
-      await route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({
-          origin: "file",
-          bindings: [
-            {
-              type: "AUDIO",
-              index: 9,
-              language: "en",
-              method: "unique-assignment",
-            },
-            {
-              type: "TEXT",
-              index: 12,
-              language: "pt-BR",
-              method: "language-consensus",
-            },
-            {
-              type: "TEXT",
-              index: 19,
-              language: "pt-BR",
-              method: "language-consensus",
-            },
-            {
-              type: "TEXT",
-              index: 25,
-              language: "pt-BR",
-              method: "language-consensus",
-            },
-          ],
-        }),
-      });
-    },
-  );
+  const ebml = (id: string, body: Buffer) => Buffer.concat([
+    Buffer.from(id, "hex"), Buffer.from([0x80 | body.length]), body,
+  ]);
+  const duration = Buffer.alloc(8);
+  duration.writeDoubleBE(1000000);
+  const track = (kind: number, language: string) => ebml("ae", Buffer.concat([
+    ebml("83", Buffer.from([kind])),
+    ebml("22b59d", Buffer.from(language)),
+  ]));
+  const mediaHeader = Buffer.concat([
+    ebml("1a45dfa3", Buffer.alloc(0)),
+    ebml("18538067", Buffer.concat([
+      ebml("1549a966", ebml("4489", duration)),
+      ebml("1654ae6b", Buffer.concat([
+        track(2, "en"), track(2, "pt"), track(17, "pt-BR"),
+        track(17, "pt-BR"), track(17, "pt-BR"),
+      ])),
+    ])),
+  ]);
+  await page.route("https://media.example/file.mkv", (route) => {
+    queries++;
+    expect(route.request().headers().range).toBe("bytes=0-262143");
+    return route.fulfill({ status: 206, contentType: "video/x-matroska", body: mediaHeader });
+  });
   await page.addInitScript(() => {
     const w = window as any;
     w.probePlayer = { opens: 0, selected: [], state: "NONE" };
@@ -1178,7 +1184,6 @@ test("idiomas complementares respeitam índices AVPlay e podem ser desligados se
     await useStore.getState().load();
     await useStore.getState().configure({
       ...useStore.getState().settings,
-      managerUrl: "https://manager.example",
       probeLanguages: true,
     });
   });
@@ -1757,6 +1762,7 @@ test("guia virtualiza mil canais e mantém navegação por horário sem abrir v�
   );
   const playingTitle = await page.locator(".player-fullscreen h1").textContent();
   expect(playingTitle).not.toBe(selected);
+  await expect(page.getByRole("button", { name: "Canal anterior", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator(".player-preview h1")).toHaveText(playingTitle!);
   await expect(page.locator('[data-guide-selected="true"]')).toHaveText(new RegExp(playingTitle!));

@@ -1,4 +1,5 @@
-import type { PlayerAdapter, PlayerOptions } from "./PlayerAdapter";
+import type { PlayerAdapter, PlayerOptions, VideoAspect } from "./PlayerAdapter";
+import { trackLanguage } from "./tracks";
 export function avplay() {
   return (window as any).webapis?.avplay;
 }
@@ -26,7 +27,7 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     };
     this.api.open(url);
     this.setRect(this.rect);
-    this.api.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX");
+    this.setAspect(this.options.live ? "letterbox" : "original");
     this.api.setListener({
       onbufferingstart: () => {
         if (active()) this.options.onStatus("Bufferizando…");
@@ -95,6 +96,13 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
   }
   play() {
     if (this.api.getState() === "PAUSED") this.api.play();
+  }
+  setAspect(aspect: VideoAspect) {
+    this.api.setDisplayMethod({
+      original: "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO",
+      fill: "PLAYER_DISPLAY_MODE_FULL_SCREEN",
+      letterbox: "PLAYER_DISPLAY_MODE_LETTER_BOX",
+    }[aspect]);
   }
   pause() {
     if (this.api.getState() === "PLAYING") this.api.pause();
@@ -168,17 +176,23 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
             return {};
           }
         };
+        const activeFields = parse(selected?.extra_info);
+        const listedFields = parse(t.extra_info);
+        const fields = (info: Record<string, unknown>) =>
+          Object.fromEntries(Object.entries(info).map(([key, value]) => [key.toLowerCase(), value]));
+        const listedLanguage = trackLanguage(t, fields(listedFields));
+        const activeLanguage = selected && trackLanguage(selected, fields(activeFields));
         const extra = {
-          ...parse(selected?.extra_info),
+          ...activeFields,
           ...Object.fromEntries(
-            Object.entries(parse(t.extra_info)).filter(
+            Object.entries(listedFields).filter(
               ([, v]) => v !== "" && v !== null && v !== undefined,
             ),
           ),
         };
         return {
           ...t,
-          language: t.language || selected?.language,
+          language: listedLanguage || activeLanguage || t.language,
           extra_info: Object.keys(extra).length ? extra : t.extra_info,
           active: !!selected,
         };

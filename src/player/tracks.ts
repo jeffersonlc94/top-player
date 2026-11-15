@@ -34,6 +34,7 @@ const aliases: Record<string, string> = {
 };
 export function languageCode(raw: unknown) {
   if (typeof raw !== "string") return "";
+  if (/^brazilian\s*[-–]\s*(?:por|pt)$/i.test(raw.trim())) return "pt-BR";
   const names: Record<string, string> = {
     english: "en",
     ingles: "en",
@@ -56,6 +57,13 @@ export function languageCode(raw: unknown) {
   const code = aliases[s.toLowerCase()] || s;
   if (/^q[a-t][a-z]$/i.test(code)) return "";
   return /^[a-z]{2,3}(?:-[a-z]{2}|-[a-z]{4})?$/i.test(code) ? code : "";
+}
+export function trackLanguage(track: any, fields: Record<string, any>) {
+  return [
+    track.language, fields.language, fields.track_lang, fields.lang,
+    fields.language_code, fields.iso639_2, fields.iso639, fields.tags?.language,
+    track.label, fields.title, fields.tags?.title,
+  ].map(languageCode).find((code) => !!languageName(code)) || "";
 }
 export function languageName(raw: unknown) {
   const code = languageCode(raw);
@@ -123,20 +131,7 @@ export function normalizeTracks(rows: any[]): Track[] {
           value,
         ]),
       );
-      const language =
-        [
-          t.language,
-          fields.language,
-          fields.track_lang,
-          fields.lang,
-          fields.language_code,
-          fields.iso639_2,
-          fields.iso639,
-          (fields.tags as any)?.language,
-          t.label,
-        ]
-          .map(languageCode)
-          .find((code) => !!languageName(code)) || "";
+      const language = trackLanguage(t, fields);
       return {
         type: t.type,
         index: Number(t.index),

@@ -1,3 +1,5 @@
+export type VideoAspect = "original" | "fill" | "letterbox";
+
 export interface PlayerAdapter {
   open(url: string, position?: number): Promise<void>;
   play(): void;
@@ -10,6 +12,7 @@ export interface PlayerAdapter {
   selectTrack(type: string, index: number): void;
   subtitle(show: boolean): void;
   subtitleDelay?(ms: number): void;
+  setAspect?(aspect: VideoAspect): void;
   setRect?(rect: { x: number; y: number; width: number; height: number }): void;
   dispose(): void;
 }

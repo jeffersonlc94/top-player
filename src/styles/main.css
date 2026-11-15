@@ -1114,13 +1114,6 @@ label.field {
 .player-preview .player-controls .eyebrow {
   font-size: 0.55rem;
 }
-.previous-channel {
-  position: fixed;
-  right: 1.5rem;
-  top: 1rem;
-  z-index: 85;
-  font-size: 0.75rem;
-}
 .native-playback,
 .native-playback body,
 .native-playback #root,
@@ -1158,8 +1151,16 @@ label.field {
   padding: 0.45rem;
   min-width: 2rem;
 }
-.keyboard-layer .modal p {
-  word-break: break-all;
+.keyboard-value {
+  min-height: 2.4rem;
+  max-height: 4rem;
+  padding: 0.5rem 0.75rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border: 1px solid var(--muted);
+  border-radius: 0.4rem;
+  background: var(--bg);
 }
 .guide {
   margin: 1rem 0;
