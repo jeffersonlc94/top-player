@@ -39,6 +39,8 @@ export function startManagement() {
         registered = false;
       }
       const identity = deviceIdentity();
+      const enrollmentCode = new URLSearchParams(url.hash.slice(1)).get("inscricao");
+      if (enrollmentCode && url.protocol !== "https:") throw Error();
       const request = async (route: string, method = "GET", data?: unknown) => {
         const response = await fetch(base + route, {
           method,
@@ -56,6 +58,7 @@ export function startManagement() {
         await request("/api/register", "POST", {
           id: identity.id,
           key: identity.key,
+          enrollmentCode: enrollmentCode || undefined,
           configuration: {
             sources: state.sources,
             settings: settingsConfiguration(state.settings),
@@ -72,7 +75,7 @@ export function startManagement() {
           busy: true,
           version: "1.10.0",
         });
-        if (useStore.getState().settings.managerUrl === base)
+        if (useStore.getState().settings.managerUrl === state.settings.managerUrl)
           useStore.setState({ managerStatus: "Conectado ao painel" });
         return;
       }
@@ -188,7 +191,7 @@ export function startManagement() {
         busy: current.busy,
         version: "1.10.0",
       });
-      if (useStore.getState().settings.managerUrl !== base) return;
+      if (useStore.getState().settings.managerUrl !== state.settings.managerUrl) return;
       if (current.managerStatus !== "Conectado ao painel")
         useStore.setState({ managerStatus: "Conectado ao painel" });
     } catch {

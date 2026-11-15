@@ -106,27 +106,34 @@ export function useTvNetworkServer(enabled: boolean) {
         } else if (r.method === "GET" && r.path === "/api/health") {
           body = { app: "TOP PLAYER", version: "1.10.0", server: "tv" };
         } else if (r.path === "/api/pair" && r.method === "POST") {
-          const { mac, deviceKey } = JSON.parse(r.body);
+          const { mac, deviceKey, invitation } = JSON.parse(r.body);
           const tvMac = normalizeMac(identity.mac);
+          const invited = typeof invitation === "string" && invitation.length > 0 &&
+            invitation === pairing.invitation && Date.now() < pairing.expires;
           if (retryAt && Date.now() >= retryAt) {
             failedKeys = 0;
             retryAt = 0;
           }
-          if (retryAt) {
+          if (retryAt && !invited) {
             status = 429;
-            body = { error: "Muitas tentativas. Aguarde um minuto." };
+            body = { error: "Muitas tentativas. Abra o QR Code em Configurações → Dispositivo na TV para conectar agora." };
           } else if (!tvMac) {
             status = 503;
             body = { error: "A TV não disponibilizou o endereço MAC. Confira a conexão de rede da TV." };
           } else if (normalizeMac(mac) !== tvMac || typeof deviceKey !== "string" ||
                      deviceKey.trim() !== identity.pin) {
-            if (++failedKeys >= 5) retryAt = Date.now() + 60000;
+            if (invited) {
+              pairing.invitation = "";
+              useTvNetwork.setState({ invitation: null });
+            } else if (++failedKeys >= 5) retryAt = Date.now() + 60000;
             status = 403;
             body = { error: "Endereço MAC ou Device Key incorretos." };
           } else {
-            const access = pairing.claim(null, true);
+            const access = pairing.claim(invitation, !invited);
             pairing.approve(access.session, true);
+            if (invited) useTvNetwork.setState({ invitation: null });
             failedKeys = 0;
+            retryAt = 0;
             body = { session: access.session };
           }
         } else if (r.path === "/api/pair" && r.method === "GET") {
@@ -239,6 +246,7 @@ export function useTvNetworkServer(enabled: boolean) {
         worker.postMessage({
           op: "response",
           id: r.id,
+          connection: r.connection,
           status,
           contentType,
           body: typeof body === "string" ? body : JSON.stringify(body),

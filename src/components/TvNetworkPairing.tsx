@@ -57,8 +57,8 @@ export function TvNetworkPairing() {
       ) : origin ? (
         <>
           <p>
-            Conecte o celular ao mesmo Wi-Fi e escaneie o QR Code. Confirme o
-            pedido nesta televisão.
+            Conecte o celular ao mesmo Wi-Fi, escaneie o QR Code e informe o
+            MAC e a Device Key exibidos na TV.
           </p>
           {image && invitation && now < invitation.expires ? (
             <img

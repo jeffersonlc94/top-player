@@ -4,10 +4,12 @@ const encoder = new TextEncoder(),
   decoder = new TextDecoder();
 let listener: number | undefined,
   timer: ReturnType<typeof setInterval>,
-  origin = "";
+  origin = "",
+  nextConnection = 0;
 const clients = new Map<
   number,
   {
+    connection: number;
     data: Uint8Array;
     until: number;
     dispatched?: boolean;
@@ -45,6 +47,7 @@ function tick() {
       const fd = api.accept4(listener, tizentvwasm.SockFlags.SOCK_NONBLOCK);
       if (fd < 0) break;
       clients.set(fd, {
+        connection: ++nextConnection,
         data: new Uint8Array(),
         until: Date.now() + 8000,
         sent: 0,
@@ -128,6 +131,7 @@ function tick() {
     scope.postMessage({
       type: "request",
       id: fd,
+      connection: c.connection,
       method: first[1],
       path: first[2],
       headers,
@@ -138,7 +142,10 @@ function tick() {
 scope.onmessage = (event: any) => {
   const data = event.data;
   if (data.op === "response") {
-    respond(data.id, data.status, data.body, data.contentType);
+    const client = clients.get(data.id);
+    if (client?.dispatched && client.connection === data.connection && !client.output &&
+        client.until >= Date.now())
+      respond(data.id, data.status, data.body, data.contentType);
     return;
   }
   if (data.op === "stop") {

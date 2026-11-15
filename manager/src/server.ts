@@ -21,6 +21,7 @@ import {
 import type { Source, Settings } from "../../src/models";
 interface Device {
   hash: string;
+  enrollmentHash?: string;
   version: number;
   config: { sources: Source[]; settings: Partial<Settings> };
   info: { ip?: string; mac?: string };
@@ -34,6 +35,9 @@ export async function createManager(
     directory?: string;
     host?: string;
     publicBase?: string;
+    gatewayOrigin?: string;
+    enrollmentCode?: string;
+    uploadLimitBytes?: number;
     tls?: { cert: string; key: string };
   } = {},
 ) {
@@ -41,6 +45,8 @@ export async function createManager(
     options.directory || path.join(os.homedir(), ".top-player-manager"),
   );
   await storage.init();
+  const uploadLimitBytes = options.uploadLimitBytes ?? 256 * 1048576;
+  let uploadedBytes = await storage.playlistBytes();
   const probeMedia = await createMediaProbe(storage);
   const saved = await storage.read("devices.enc");
   const devices: Record<string, Device> = saved
@@ -49,10 +55,13 @@ export async function createManager(
   const pairing = new PairingBroker();
   const codeAttempts = new Map<string, { count: number; until: number }>();
   const pairingUntil = Date.now() + 600000;
+  const enrollmentHash = options.enrollmentCode && /^[a-f0-9]{32}$/i.test(options.enrollmentCode)
+    ? keyHash(options.enrollmentCode)
+    : undefined;
   let saveQueue = Promise.resolve();
   const save = () => {
     const bytes = Buffer.from(JSON.stringify(devices));
-    saveQueue = saveQueue.then(() => storage.write("devices.enc", bytes));
+    saveQueue = saveQueue.catch(() => {}).then(() => storage.write("devices.enc", bytes));
     return saveQueue;
   };
   const publicDir = fileURLToPath(new URL("../public/", import.meta.url));
@@ -159,17 +168,24 @@ export async function createManager(
             return;
           }
         } else {
-          if (Date.now() > pairingUntil || Object.keys(devices).length >= 20) {
+          if (Date.now() > pairingUntil || Object.keys(devices).length >= 20 ||
+              Object.values(devices).some((registered) => registered.enrollmentHash === enrollmentHash) ||
+              !validDeviceKey(
+                typeof data.enrollmentCode === "string" ? "Bearer " + data.enrollmentCode : undefined,
+                enrollmentHash || "",
+              )) {
             json(res, 403, {
               error:
-                "Reinicie o serviço para abrir uma nova janela de pareamento",
+                "Cadastre a TV com um código de inscrição válido emitido pelo operador.",
             });
             return;
           }
+          const config = configuration(data.configuration);
           device = devices[data.id] = {
             hash: keyHash(data.key),
+            enrollmentHash,
             version: 1,
-            config: configuration(data.configuration),
+            config,
             info: {},
             lastSeen: Date.now(),
             status: {},
@@ -409,13 +425,6 @@ export async function createManager(
           return;
         }
         const token = randomBytes(32).toString("hex");
-        await storage.write(
-          "file-" + token + ".enc",
-          Buffer.from(data.content),
-        );
-        device.files[token] = {
-          name: String(data.name || "Arquivo M3U").slice(0, 120),
-        };
         const address = server.address();
         const port = typeof address === "object" ? address?.port : 8790;
         const lan =
@@ -428,8 +437,7 @@ export async function createManager(
         const base =
           options.publicBase ||
           `${options.tls ? "https" : "http"}://${lan}:${port}`;
-        device.config.sources.push(
-          sourceConfiguration({
+        const source = sourceConfiguration({
             id: randomUUID(),
             name: String(data.name || "Arquivo M3U"),
             type: "m3u",
@@ -438,8 +446,17 @@ export async function createManager(
             enabled: true,
             allowHttp: !options.tls,
             interval: 0,
-          }),
-        );
+          });
+        // AES-GCM adds a 12-byte IV and a 16-byte tag.
+        const storedBytes = Buffer.byteLength(data.content) + 28;
+        if (uploadedBytes + storedBytes > uploadLimitBytes) {
+          json(res, 413, { error: "O gerenciador atingiu a cota de armazenamento de playlists." });
+          return;
+        }
+        uploadedBytes += storedBytes;
+        await storage.write("file-" + token + ".enc", Buffer.from(data.content));
+        device.files[token] = { name: source.name };
+        device.config.sources.push(source);
         device.version++;
         await save();
         json(res, 200, info(device));
@@ -480,6 +497,7 @@ export async function createManager(
         const base = new URL(settings.gatewayUrl || "");
         if (
           base.protocol !== "https:" ||
+          base.origin !== options.gatewayOrigin ||
           !settings.gatewayToken ||
           base.username ||
           base.password
@@ -494,6 +512,7 @@ export async function createManager(
         const call = async (route: string, data: unknown) => {
           const response = await fetch(new URL(route, base), {
             method: "POST",
+            redirect: "error",
             headers: {
               Authorization: "Bearer " + settings.gatewayToken,
               "Content-Type": "application/json",
@@ -517,6 +536,7 @@ export async function createManager(
         }
         await save();
         const health = await fetch(new URL("/health", base), {
+          redirect: "error",
           headers: { Authorization: "Bearer " + settings.gatewayToken },
           signal: AbortSignal.timeout(10000),
         });
@@ -554,6 +574,8 @@ if (
     host,
     directory: process.env.MANAGER_STATE_DIR,
     publicBase: process.env.MANAGER_PUBLIC_URL,
+    gatewayOrigin: process.env.MANAGER_GATEWAY_ORIGIN,
+    enrollmentCode: process.env.MANAGER_ENROLLMENT_CODE,
     tls:
       process.env.MANAGER_TLS_CERT && process.env.MANAGER_TLS_KEY
         ? {
@@ -565,7 +587,7 @@ if (
     .then((server) =>
       server.listen(port, host, () =>
         console.log(
-          `Painel TOP PLAYER iniciado na porta ${port}. Pareamento aberto por 10 minutos.`,
+          `Painel TOP PLAYER iniciado na porta ${port}.`,
         ),
       ),
     )

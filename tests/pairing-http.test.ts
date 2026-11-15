@@ -7,7 +7,8 @@ import { createManager } from "../manager/src/server";
 import { defaults } from "../src/models";
 test("pareamento HTTP exige aprovação autenticada da TV e retorna sessão para o dispositivo certo", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "top-pair-"));
-  const server = await createManager({ directory });
+  const enrollmentCode = "e".repeat(32);
+  const server = await createManager({ directory, enrollmentCode });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = "http://127.0.0.1:" + (server.address() as any).port,
     id = "11111111-1111-1111-1111-111111111111",
@@ -32,7 +33,7 @@ test("pareamento HTTP exige aprovação autenticada da TV e retorna sessão para
         await call(
           "/api/register",
           "POST",
-          { id, key, configuration: { sources: [], settings: defaults } },
+          { id, key, enrollmentCode, configuration: { sources: [], settings: defaults } },
           key,
         )
       ).status,

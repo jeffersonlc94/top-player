@@ -20,7 +20,11 @@ if (token.length < 24 || !allowed.size || publicBase.protocol !== "https:")
     "Configure GATEWAY_TOKEN (24+ caracteres), ALLOWED_HOSTS e PUBLIC_URL HTTPS",
   );
 const requireVpn = process.env.REQUIRE_VPN === "true";
-const sessions = new Map<string, { url: string; expires: number }>();
+interface TicketGroup {
+  expires: number;
+  children: Map<string, string>;
+}
+const sessions = new Map<string, { url: string; group: TicketGroup }>();
 async function vpn() {
   const iface = process.env.WG_INTERFACE;
   if (!iface || !/^[a-zA-Z0-9_-]{1,20}$/.test(iface)) return "unknown";
@@ -41,15 +45,21 @@ async function vpn() {
     return "unknown";
   }
 }
-function ticket(url: string) {
+function ticket(url: string, group?: TicketGroup) {
+  const existing = group?.children.get(url);
+  if (existing) return existing;
+  if (group && (group.expires <= Date.now() || group.children.size >= 2048))
+    throw Error("Limite de segmentos da sessão");
   if (sessions.size >= 10000) throw Error("Limite de sessões");
   const id = randomBytes(24).toString("hex");
-  sessions.set(id, { url, expires: Date.now() + 4 * 3600000 });
-  return new URL("/stream/" + id, publicBase).href;
+  const href = new URL("/stream/" + id, publicBase).href;
+  sessions.set(id, { url, group: group || { expires: Date.now() + 4 * 3600000, children: new Map() } });
+  group?.children.set(url, href);
+  return href;
 }
 const cleanup = setInterval(() => {
   for (const [id, s] of sessions)
-    if (s.expires < Date.now()) sessions.delete(id);
+    if (s.group.expires <= Date.now()) sessions.delete(id);
 }, 60000);
 cleanup.unref();
 createServer(async (req, res) => {
@@ -127,11 +137,11 @@ createServer(async (req, res) => {
       res.end(JSON.stringify({ vpn: await vpn() }));
       return;
     }
-    if (requireVpn && (await vpn()) !== "connected") {
-      res.writeHead(503).end("VPN indisponível");
-      return;
-    }
     if (path === "/session" && req.method === "POST") {
+      if (requireVpn && (await vpn()) !== "connected") {
+        res.writeHead(503).end("VPN indisponível");
+        return;
+      }
       let body = "";
       for await (const chunk of req) {
         body += chunk;
@@ -148,8 +158,12 @@ createServer(async (req, res) => {
       return;
     }
     const session = sessions.get(path.slice(8));
-    if (!session || session.expires < Date.now()) {
+    if (!session || session.group.expires <= Date.now()) {
       res.writeHead(401).end();
+      return;
+    }
+    if (requireVpn && (await vpn()) !== "connected") {
+      res.writeHead(503).end("VPN indisponível");
       return;
     }
     const { url, address } = await destination(session.url, allowed);
@@ -183,7 +197,7 @@ createServer(async (req, res) => {
             const rewrite = async (raw: string) => {
               const absolute = new URL(raw, url).href;
               await destination(absolute, allowed);
-              return ticket(absolute);
+              return ticket(absolute, session.group);
             };
             const lines = [];
             for (const line of text.split(/\r?\n/)) {

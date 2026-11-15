@@ -2,6 +2,7 @@ export const phonePage = `<!doctype html><html lang="pt-BR"><meta charset="utf-8
 
 export const phoneScript = `(async()=>{
 let session="";const status=document.getElementById("status"),panel=document.getElementById("panel");
+const invitation=new URLSearchParams(location.hash.slice(1)).get("pair");
 history.replaceState(null,"",location.pathname);
 async function request(path,data){const r=await fetch(path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session}:{})},body:data?JSON.stringify(data):undefined});const value=await r.json();if(!r.ok)throw Error(value.error||'Não foi possível concluir.');return value;}
 async function refresh(){const data=await request('/api/sources');const list=document.getElementById('sources');list.replaceChildren();for(const source of data.sources){const li=document.createElement('li');li.textContent=source.name;list.append(li);}}
@@ -57,7 +58,7 @@ function updateSourceFields(){
 addSource.elements.namedItem("type").onchange=updateSourceFields;
 addSource.onreset=()=>setTimeout(updateSourceFields,0);
 updateSourceFields();
-connect.onsubmit=async e=>{e.preventDefault();if(keyField.disabled){nextStep();return;}const button=connect.querySelector('button[type="submit"]');button.disabled=true;back.disabled=true;try{const pair=await request("/api/pair",{mac:macField.value,deviceKey:keyField.value});session=pair.session;connect.reset();connect.hidden=true;status.textContent='Conectado diretamente à sua TV';panel.hidden=false;await refresh();document.getElementById('form').onsubmit=async e=>{e.preventDefault();try{const data=Object.fromEntries(new FormData(e.target));await request('/api/sources',data);e.target.reset();status.textContent='Fonte salva. A TV está atualizando a biblioteca.';await refresh();}catch(error){status.textContent=error.message;}};}catch(error){status.textContent=error.message||'Acesso indisponível. Gere outro QR Code na TV.';connect.hidden=false;}finally{button.disabled=false;back.disabled=false;}};
+connect.onsubmit=async e=>{e.preventDefault();if(keyField.disabled){nextStep();return;}const button=connect.querySelector('button[type="submit"]');button.disabled=true;back.disabled=true;try{const pair=await request("/api/pair",{mac:macField.value,deviceKey:keyField.value,invitation});session=pair.session;connect.reset();connect.hidden=true;status.textContent='Conectado diretamente à sua TV';panel.hidden=false;await refresh();document.getElementById('form').onsubmit=async e=>{e.preventDefault();try{const data=Object.fromEntries(new FormData(e.target));await request('/api/sources',data);e.target.reset();status.textContent='Fonte salva. A TV está atualizando a biblioteca.';await refresh();}catch(error){status.textContent=error.message;}};}catch(error){status.textContent=error.message||'Acesso indisponível. Gere outro QR Code na TV.';connect.hidden=false;}finally{button.disabled=false;back.disabled=false;}};
 })()`;
 
 export const tvPanelPage = phonePage

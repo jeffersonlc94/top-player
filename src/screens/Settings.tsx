@@ -603,6 +603,18 @@ export function SettingsScreen({
                     O QR Code aponta para o endereço desta TV na rede local. O
                     computador não participa da conexão.
                   </p>
+                  <label>
+                    Endereço do gerenciador externo
+                    <input type="password" autoComplete="off"
+                      placeholder="https://painel.exemplo:8790/"
+                      defaultValue={settings.managerUrl}
+                      onBlur={(e) => {
+                        const managerUrl = e.currentTarget.value.trim();
+                        if (managerUrl !== useStore.getState().settings.managerUrl)
+                          void save({ managerUrl });
+                      }} />
+                  </label>
+                  {settings.managerUrl && <p role="status">{useStore.getState().managerStatus}</p>}
                 </div>
               </div>
             </section>

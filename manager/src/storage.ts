@@ -5,7 +5,7 @@ import {
   createHash,
   timingSafeEqual,
 } from "node:crypto";
-import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rename, readdir, stat, rm } from "node:fs/promises";
 import path from "node:path";
 export class PrivateStorage {
   private key!: Buffer;
@@ -48,8 +48,21 @@ export class PrivateStorage {
   async write(name: string, data: Buffer) {
     if (!/^[a-z0-9.-]+$/i.test(name)) throw Error();
     const temporary = path.join(this.directory, name + ".tmp");
-    await writeFile(temporary, this.seal(data), { mode: 0o600 });
-    await rename(temporary, path.join(this.directory, name));
+    try {
+      await writeFile(temporary, this.seal(data), { mode: 0o600 });
+      await rename(temporary, path.join(this.directory, name));
+    } catch (error) {
+      await rm(temporary, { force: true }).catch(() => {});
+      throw error;
+    }
+  }
+  async playlistBytes() {
+    let bytes = 0;
+    for (const name of await readdir(this.directory)) {
+      if (/^file-[a-f0-9]{64}\.enc(?:\.tmp)?$/.test(name))
+        bytes += (await stat(path.join(this.directory, name))).size;
+    }
+    return bytes;
   }
 }
 export const keyHash = (key: string) =>

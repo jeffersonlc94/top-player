@@ -82,10 +82,9 @@ export async function parseXMLTVStream(
         if (buffer.length > 262144) throw Error("Registro XMLTV excedido");
         break;
       }
-      const fragment = buffer.slice(
-        0,
-        selfClosing ? selfClosing[0].length : end + tag.length + 3,
-      );
+      const length = selfClosing ? selfClosing[0].length : end + tag.length + 3;
+      if (length > 262144) throw Error("Registro XMLTV excedido");
+      const fragment = buffer.slice(0, length);
       buffer = buffer.slice(fragment.length);
       if (XMLValidator.validate(fragment) !== true)
         throw Error("Registro XMLTV incompleto");

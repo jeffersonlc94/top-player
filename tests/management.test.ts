@@ -45,7 +45,8 @@ test("categorias e formatos respeitam a fonte real", () => {
 });
 test("painel autentica, controla conflitos e cifra dados privados", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "top-manager-"));
-  const server = await createManager({ directory });
+  const enrollmentCode = "e".repeat(32);
+  const server = await createManager({ directory, enrollmentCode, uploadLimitBytes: 100 });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address() as any,
     base = "http://127.0.0.1:" + address.port,
@@ -74,14 +75,23 @@ test("painel autentica, controla conflitos e cifra dados privados", async () => 
       password: "synthetic-secret",
     };
     expect(
+      (await call("/api/register", "POST", {
+        id, key, configuration: { sources: [source] },
+      })).status,
+    ).toBe(403);
+    expect(
       (
         await call("/api/register", "POST", {
           id,
           key,
+          enrollmentCode,
           configuration: { sources: [source], settings: defaults },
         })
       ).status,
     ).toBe(200);
+    expect((await call("/api/register", "POST", {
+      id: "another-device-id", key, enrollmentCode, configuration: { sources: [] },
+    })).status).toBe(403);
     expect((await call(route, "GET", undefined, "b".repeat(32))).status).toBe(
       401,
     );
@@ -116,6 +126,10 @@ test("painel autentica, controla conflitos e cifra dados privados", async () => 
     ).toBe(200);
     result = await (await call(route)).json();
     expect(result.configuration.sources).toHaveLength(2);
+    expect((await call(route + "/upload", "POST", {
+      name: "segunda.m3u", content: "#EXTM3U\n#EXTINF:-1,Teste\nhttps://media.example/live.ts",
+    })).status).toBe(413);
+    expect((await (await call(route)).json()).configuration.sources).toHaveLength(2);
     expect((await fetch(base + "/")).status).toBe(200);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
