@@ -2,6 +2,8 @@ import { useSupplementalTracks } from "../services/supplementalTracks";
 import { Timeline } from "../components/Timeline";
 import { TrackMenu } from "../components/TrackMenu";
 import { LiveProgramme } from "../components/LiveProgramme";
+import { recordDiagnostic } from "../performance/sessionLog";
+import { refreshedEpisode, repairEpisodeUrl } from "../services/metadata";
 import {
   itemPreferences,
   saveItemPreferences,
@@ -178,6 +180,7 @@ export function Player({
       lastSave = 0,
       resume = startAt ?? (item.watched ? 0 : item.position || 0);
     const native = !!avplay() && settings.player === "auto";
+    let replacementUrl: string | undefined;
     const save = (publish = false) => {
       const p = adapter.current?.position() || 0,
         d = adapter.current?.duration() || 0;
@@ -201,6 +204,9 @@ export function Player({
     const fail = (reason?: string) => {
       if (cancelled || failed) return;
       failed = true;
+      const code = reason === "AUTH" || reason === "TIMEOUT" || reason === "GATEWAY" || reason === "LIVE_EOF"
+        ? reason : /FORMAT|NOT_SUPPORTED|formato/i.test(reason || "") ? "FORMAT" : "STREAM";
+      recordDiagnostic("player-error", { engine: native ? "avplay" : "html5", code });
       save();
       adapter.current?.dispose();
       clearTimeout(timer);
@@ -231,11 +237,24 @@ export function Player({
       lastPosition = -1;
       setStatus("Conectando…");
       try {
-        let url = playbackUrl(item, settings.streamFormat);
+        let url = replacementUrl || playbackUrl(item, settings.streamFormat);
         if (!url) throw Error("STREAM");
         const source = useStore
           .getState()
           .sources.find((s) => s.id === item.sourceId);
+        if (source) url = repairEpisodeUrl(source, item, url);
+        if (attempt === 1 && item.episode && item.seriesId && source) {
+          const parent = useStore.getState().items.find((media) =>
+            media.sourceId === item.sourceId && media.kind === "series" &&
+            !media.episode && (media.seriesId || media.id) === item.seriesId,
+          );
+          const alternative = await refreshedEpisode(source, item, parent).catch(() => undefined);
+          if (cancelled || generation !== attemptGeneration) return;
+          if (alternative && alternative !== url) {
+            url = replacementUrl = alternative;
+            recordDiagnostic("player-fallback", { engine: native ? "avplay" : "html5", format: identifyFormat(url) });
+          }
+        }
         if (source?.gateway) {
           if (
             !settings.gatewayEnabled ||
@@ -377,6 +396,7 @@ export function Player({
           ? new SamsungAvPlayAdapter(options)
           : new Html5VideoAdapter(video.current!, options);
         timer = setTimeout(() => fail("TIMEOUT"), 30000);
+        recordDiagnostic("player-open", { engine: native ? "avplay" : "html5", format: identifyFormat(url) });
         await adapter.current.open(url!, resume);
         clearTimeout(timer);
         if (cancelled) return;

@@ -22,7 +22,7 @@ export function providerMetadata(info: any): Partial<Media> {
     )
       ? String(info.trailer || info.youtube_trailer)
       : undefined,
-    image: text(info.movie_image || info.cover),
+    image: text(info.cover || info.movie_image),
     banner: array(info.backdrop_path)?.[0] || text(info.backdrop_path),
     year: text(info.releasedate || info.releaseDate || info.year)?.slice(0, 4),
     genre: text(info.genre),
@@ -43,6 +43,28 @@ const catalogRequests = new Map<
   string,
   { expires: number; result: Promise<any[]> }
 >();
+export function providerCatalogue(bridge: Source, kind: "series" | "movie") {
+  const key = bridge.id + ":" + kind;
+  const cached = catalogRequests.get(key);
+  if (cached && cached.expires > Date.now()) return cached.result;
+  const result = xtream(bridge, kind === "series" ? "get_series" : "get_vod_streams")
+    .then((rows) => {
+      if (!Array.isArray(rows)) throw Error("Catálogo de metadados inválido");
+      return rows.map((r) => ({
+        name: r.name,
+        year: r.year || r.releaseDate || r.releasedate,
+        stream_id: r.stream_id,
+        series_id: r.series_id,
+        cover: r.cover || r.stream_icon || r.movie_image,
+      }));
+    });
+  if (catalogRequests.size >= 8) catalogRequests.delete(catalogRequests.keys().next().value!);
+  catalogRequests.set(key, { expires: Date.now() + 600000, result });
+  result.catch(() => {
+    if (catalogRequests.get(key)?.result === result) catalogRequests.delete(key);
+  });
+  return result;
+}
 export function metadataSourceFor(source: Source): Source | undefined {
   if (source.type === "xtream") return source;
   if (source.type !== "m3u") return;
@@ -62,8 +84,7 @@ export async function sourceMetadata(source: Source, item: Media) {
   const bridge = metadataSourceFor(source);
   if (
     !bridge ||
-    item.kind === "live" ||
-    item.kind === "unknown"
+    (item.kind !== "movie" && item.kind !== "series")
   )
     return {};
   let externalId = item.externalId;
@@ -79,27 +100,7 @@ export async function sourceMetadata(source: Source, item: Media) {
     } catch {}
   if (directId) externalId = directId;
   if ((source.type === "m3u" && !directId) || item.episode) {
-    const key = source.id + ":" + item.kind;
-    let cached = catalogRequests.get(key);
-    if (!cached || cached.expires < Date.now()) {
-      const result = xtream(
-        bridge,
-        item.kind === "series" ? "get_series" : "get_vod_streams",
-      ).then((rows) => {
-        if (!Array.isArray(rows)) throw Error();
-        return rows.map((r) => ({
-          name: r.name,
-          year: r.year,
-          stream_id: r.stream_id,
-          series_id: r.series_id,
-          cover: r.cover,
-        }));
-      });
-      cached = { expires: Date.now() + 600000, result };
-      catalogRequests.set(key, cached);
-      result.catch(() => catalogRequests.delete(key));
-    }
-    const match = exactMetadataMatch(await cached.result, item);
+    const match = exactMetadataMatch(await providerCatalogue(bridge, item.kind), item);
     if (!match) throw Error("Sem correspondencia unica na fonte");
     if (item.kind === "series" && !item.episode &&
         typeof match.cover === "string" && /^https?:\/\//i.test(match.cover)) {
@@ -135,7 +136,7 @@ export async function sourceMetadata(source: Source, item: Media) {
   const fields = providerMetadata(info);
   return {
     ...fields,
-    ...(seriesCover ? { image: seriesCover } : {}),
+    ...(!fields.image && seriesCover ? { image: seriesCover } : {}),
     ...(item.kind === "series" && !item.episode ? { externalId } : {}),
     metadataSource: "provider" as const,
     metadataChecked: Date.now(),
@@ -147,6 +148,25 @@ export async function sourceEpisodes(source: Source, item: Media) {
   const metadata =
     source.type === "m3u" ? await sourceMetadata(source, item) : {};
   return episodes(bridge, { ...item, ...metadata });
+}
+export async function refreshedEpisode(source: Source, episode: Media, parent?: Media) {
+  if (!episode.episode || !parent || !supportsMetadata(source)) return;
+  const rows = await sourceEpisodes(source, parent);
+  const matches = rows.filter((row) => row.season === episode.season && row.episode === episode.episode);
+  if (matches.length === 1) return matches[0].url;
+}
+
+export function repairEpisodeUrl(source: Source, item: Media, value: string) {
+  if (!item.episode || item.classification !== "xtream-endpoint" || source.type !== "m3u")
+    return value;
+  const playlist = new URL(source.url);
+  const episode = new URL(value);
+  const prefix = playlist.pathname + "/series/";
+  if (episode.origin !== playlist.origin || !/\/get\.php$/i.test(playlist.pathname) ||
+      !episode.pathname.startsWith(prefix)) return value;
+  episode.pathname = playlist.pathname.slice(0, -"get.php".length) +
+    "series/" + episode.pathname.slice(prefix.length);
+  return episode.href;
 }
 export async function searchMetadata(
   item: Pick<Media, "kind" | "title" | "series">,

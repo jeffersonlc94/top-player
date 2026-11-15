@@ -12,7 +12,7 @@ export async function xtream(
 ) {
   const base = new URL(source.url);
   base.pathname = base.pathname.replace(
-    /(?:player_api\.php|get\.php)?\/?$/i,
+    /(?:\/(?:player_api|get)\.php)?\/?$/i,
     "/",
   );
   base.search = "";
@@ -145,9 +145,20 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
 export async function episodes(s: Source, m: Media) {
   const data = await xtream(s, "get_series_info", { series_id: m.externalId });
   const items: Media[] = [];
-  for (const [season, rows] of Object.entries(data.episodes || {}))
-    for (const r of rows as any[]) {
+  for (const [season, rows] of Object.entries(data.episodes || {})) {
+    if (!Array.isArray(rows)) continue;
+    for (const r of rows) {
+      if (!r || r.id == null || !/^\d+$/.test(String(r.id))) continue;
       const direct = r.direct_source || r.stream_url;
+      const canonical = xtreamStreamUrl(s, "series", String(r.id), r.container_extension);
+      let url = canonical;
+      if (typeof direct === "string" && direct.trim()) {
+        try {
+          url = validUrl(direct, s.allowHttp).href;
+        } catch {
+          // The provider's episode ID still supplies a valid Xtream route.
+        }
+      }
       items.push({
         id: s.id + ":series:" + m.externalId + ":episode:" + r.id,
         seriesId: m.seriesId || m.id,
@@ -179,12 +190,11 @@ export async function episodes(s: Source, m: Media) {
             ? r.info.releasedate.slice(0, 4)
             : undefined,
         description: typeof r.info?.plot === "string" ? r.info.plot : undefined,
-        url: direct
-          ? validUrl(direct, s.allowHttp).href
-          : xtreamStreamUrl(s, "series", String(r.id), r.container_extension),
+        url,
         added: Date.now(),
       });
     }
+  }
   return items;
 }
 
@@ -229,7 +239,7 @@ export function xtreamStreamUrl(
   )
     return;
   const base = new URL(s.url);
-  base.pathname = base.pathname.replace(/(?:player_api\.php)?\/?$/, "/");
+  base.pathname = base.pathname.replace(/(?:\/(?:player_api|get)\.php)?\/?$/i, "/");
   base.search = "";
   base.hash = "";
   return validUrl(

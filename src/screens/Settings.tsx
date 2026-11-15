@@ -1,6 +1,7 @@
 import { TVSelect } from "../components/TVSelect";
 import thirdPartyLicense from "../../licenses/Rusty24h-Tizen-IPTV-Player-MIT.txt?raw";
 import { performanceSummary } from "../performance/tasks";
+import { diagnosticEvents } from "../performance/sessionLog";
 import { lazy, Suspense, useEffect, useRef, useMemo, useState } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
@@ -51,6 +52,9 @@ export function SettingsScreen({
     new Set<StreamFormat>(["auto"]),
   );
   const licenseDialog = useRef<HTMLDialogElement>(null);
+  const diagnosticDialog = useRef<HTMLDialogElement>(null);
+  const diagnosticButton = useRef<HTMLButtonElement>(null);
+  const [diagnostics, setDiagnostics] = useState("");
   const [localProfile, setLocalProfile] = useState<Awaited<ReturnType<typeof localVpnProfile>>>(null);
   const profile = localProfile || vpnProfile;
   const licenseTrigger = useRef<HTMLButtonElement>(null);
@@ -622,6 +626,21 @@ export function SettingsScreen({
           {tab === "Armazenamento" && (
             <section>
               <h2>Armazenamento e cache</h2>
+              <button ref={diagnosticButton} onClick={() => {
+                setDiagnostics(diagnosticEvents().reverse().map((event) => JSON.stringify(event)).join("\n"));
+                diagnosticDialog.current?.showModal();
+              }}>Log de falhas</button>
+              <dialog ref={diagnosticDialog} className="modal license-dialog" aria-label="Log de falhas"
+                onClose={() => diagnosticButton.current?.focus()}>
+                <button type="button" onClick={() => diagnosticDialog.current?.close()}>Voltar</button>
+                <h3>Log de falhas</h3>
+                <pre className="license-text" tabIndex={0} onKeyDown={(e) => {
+                  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  diagnosticDialog.current?.scrollBy(0, e.key === "ArrowDown" ? 96 : -96);
+                }}>{diagnostics || "Nenhum evento registrado."}</pre>
+              </dialog>
               <button onClick={() => setNotice(JSON.stringify(performanceSummary()))}>
                 Diagnóstico de carregamento
               </button>
@@ -720,6 +739,9 @@ export function SettingsScreen({
             <section>
               <h2>TOP PLAYER 1.10.0</h2>
               <p>Desenvolvido por Jefferson Leite Costa.</p>
+              <h3>Aviso sobre conteúdo</h3>
+              <p><strong>O TOP PLAYER não vende assinaturas de TV nem fornece canais, listas IPTV ou vídeos.</strong></p>
+              <p>O aplicativo reproduz as fontes adicionadas pelo usuário.</p>
               <h3>Créditos e licenças</h3>
               <p>Tizen-IPTV-Player · Copyright © 2026 Rusty24h · Licença MIT</p>
               <button ref={licenseTrigger} onClick={() => licenseDialog.current?.showModal()}>

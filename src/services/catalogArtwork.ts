@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useStore } from "../app/store";
-import { xtream } from "../providers/XtreamProvider";
-import { metadataSourceFor } from "./metadata";
+import { metadataSourceFor, providerCatalogue } from "./metadata";
 import { exactMetadataMatch, normalized } from "./metadataMatching";
 import type { Media } from "../models";
 
@@ -35,10 +34,7 @@ export function useCatalogArtwork(ready: boolean, section: string) {
           )
             continue;
           try {
-            const rows = await xtream(
-              bridge,
-              kind === "series" ? "get_series" : "get_vod_streams",
-            );
+            const rows = await providerCatalogue(bridge, kind);
             if (!Array.isArray(rows) || stopped) continue;
             const index = new Map<string, any[]>();
             for (const row of rows) {
@@ -54,17 +50,13 @@ export function useCatalogArtwork(ready: boolean, section: string) {
                 index.get(normalized(item.series || item.title)) || [],
                 item,
               );
-              const image =
-                match?.cover || match?.stream_icon || match?.movie_image;
+              const image = match?.cover;
               if (typeof image === "string" && /^https?:\/\//.test(image)) {
                 changes.push({
                   item,
                   changes: {
                     image,
                     artworkChecked: Date.now(),
-                    ...(typeof match.plot === "string" && match.plot
-                      ? { description: match.plot }
-                      : {}),
                   },
                 });
               }

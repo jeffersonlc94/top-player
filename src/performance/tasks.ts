@@ -1,5 +1,11 @@
 export const yieldToUI = () =>
   new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+export function deferAutomaticCatalogRefresh(itemCount: number) {
+  return itemCount > 30000 &&
+    typeof window !== "undefined" &&
+    Boolean((window as Window & { tizen?: unknown }).tizen);
+}
 export function timeSlice(ms = 8) {
   let start = performance.now();
   return async () => {

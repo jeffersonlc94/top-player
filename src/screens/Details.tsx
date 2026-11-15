@@ -6,6 +6,7 @@ import { useStore } from "../app/store";
 import { db } from "../database/db";
 import { PosterImage } from "../components/PosterImage";
 import { withTmdb } from "../services/tmdbSync";
+import { usablePoster } from "../services/artwork";
 
 import {
   supportsMetadata,
@@ -17,16 +18,27 @@ import { nowNext } from "../epg/xmltv";
 import { formatsFor, formatLabels } from "../player/formats";
 export function Details({
   item,
+  sharedPosters,
   onClose,
   onPlay,
 }: {
   item: Media;
+  sharedPosters: ReadonlySet<string>;
   onClose: () => void;
   onPlay: (m: Media, start?: number) => void;
 }) {
   const { items, sources, settings, epg, patch } = useStore();
   const latest = withTmdb(items.find((m) => m.id === item.id) || item, settings.tmdbEnabled);
+  const cover = usablePoster(latest.image, latest.title, sharedPosters) ||
+    usablePoster(item.image, item.title, sharedPosters);
   const [episodePage, setEpisodePage] = useState(0);
+  const episodeSection = useRef<HTMLElement>(null);
+  const changeEpisodePage = (page: number) => {
+    setEpisodePage(page);
+    requestAnimationFrame(() => episodeSection.current
+      ?.querySelector<HTMLButtonElement>(".episode button:not(:disabled)")
+      ?.focus());
+  };
   const [season, setSeason] = useState(latest.season || 1),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
@@ -102,7 +114,7 @@ export function Details({
       !supportsMetadata(source) ||
       latest.kind === "live" ||
       latest.kind === "unknown" ||
-      (latest.metadataSource === "provider" &&
+      (latest.metadataSource === "provider" && cover &&
         Date.now() - (latest.metadataChecked || 0) < 3600000)
     )
       return;
@@ -140,13 +152,26 @@ export function Details({
       const byUrl = new Map(
         related.filter((m) => m.url).map((m) => [m.url, m]),
       );
+      const episodeKey = (media: Media) => `${media.season}:${media.episode}`;
+      const uniqueEpisodes = (items: Media[]) => {
+        const result = new Map<string, Media | null>();
+        for (const media of items) {
+          const key = episodeKey(media);
+          result.set(key, result.has(key) ? null : media);
+        }
+        return result;
+      };
+      const existingEpisodes = uniqueEpisodes(related);
+      const updatedEpisodes = uniqueEpisodes(rows);
       const next = rows.map((m) => {
-        const previous = old.get(m.id) || byUrl.get(m.url);
+        const previous = old.get(m.id) || byUrl.get(m.url) ||
+          (updatedEpisodes.get(episodeKey(m)) ? existingEpisodes.get(episodeKey(m)) : undefined);
         return {
           ...m,
           ...(previous
             ? {
                 id: previous.id,
+                url: m.url || previous.url,
                 favorite: previous.favorite,
                 position: previous.position,
                 watched: previous.watched,
@@ -208,6 +233,19 @@ export function Details({
         className={`modal details-modal ${latest.kind === "series" && !latest.episode ? "series-details" : ""}`}
         role="dialog"
         aria-label={latest.title}
+        onKeyDown={(e) => {
+          if (latest.kind !== "series" || latest.episode ||
+              (e.key !== "ArrowUp" && e.key !== "ArrowDown") ||
+              !(e.target instanceof HTMLElement) || !e.currentTarget.contains(e.target)) return;
+          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
+            "button:not(:disabled), a[href]",
+          )).filter((control) => control.getClientRects().length > 0);
+          const index = controls.indexOf(e.target);
+          if (index < 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          controls[index + (e.key === "ArrowDown" ? 1 : -1)]?.focus({ preventScroll: true });
+        }}
       >
         {latest.banner && (
           <img className="details-backdrop" src={latest.banner} alt="" />
@@ -218,8 +256,8 @@ export function Details({
           </button>
           <div className="details-top">
             <div className="details-poster">
-              {latest.image ? (
-                <PosterImage url={latest.image} />
+              {cover ? (
+                <PosterImage url={cover} />
               ) : (
                 <span>▶</span>
               )}
@@ -358,7 +396,7 @@ export function Details({
             </section>
           )}
           {latest.kind === "series" && !latest.episode && (
-            <section>
+            <section ref={episodeSection}>
               <h2>Temporadas e episódios</h2>
               {source && supportsMetadata(source) && (
                 <button
@@ -396,7 +434,8 @@ export function Details({
                         ? seasonArtwork?.images.get(m.episode!)
                         : undefined;
                       const image = tmdbImage ||
-                        (m.image && episodeImageCounts.get(m.image) === 1 ? m.image : undefined);
+                        (m.image && episodeImageCounts.get(m.image) === 1
+                          ? usablePoster(m.image, m.title, sharedPosters) : undefined);
                       return (
                       <div className="episode" key={m.id}>
                         <div className="episode-summary">
@@ -451,7 +490,7 @@ export function Details({
                     <div className="actions episode-pages">
                       <button
                         disabled={!episodePage}
-                        onClick={() => setEpisodePage((p) => p - 1)}
+                        onClick={() => changeEpisodePage(episodePage - 1)}
                       >
                         Episódios anteriores
                       </button>
@@ -461,7 +500,7 @@ export function Details({
                           (episodePage + 1) * 20 >=
                           related.filter((m) => m.season === season).length
                         }
-                        onClick={() => setEpisodePage((p) => p + 1)}
+                        onClick={() => changeEpisodePage(episodePage + 1)}
                       >
                         Próximos episódios
                       </button>

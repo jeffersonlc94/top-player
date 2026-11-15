@@ -1,4 +1,5 @@
 import { importEpg } from "../epg/refresh";
+import { recordDiagnostic } from "../performance/sessionLog";
 import { create } from "zustand";
 import { db, replaceCatalog, trimCache, loadCatalog } from "../database/db";
 import {
@@ -130,6 +131,7 @@ export const useStore = create<State>((set, get) => ({
   },
   refresh: async (s) => {
     if (get().busy || get().catalogLoading) return;
+    recordDiagnostic("catalog-start", { count: get().items.length });
     importController = new AbortController();
     const signal = importController.signal;
     const candidate = { ...s };
@@ -174,6 +176,7 @@ export const useStore = create<State>((set, get) => ({
           }),
         signal,
       );
+      recordDiagnostic("catalog-saved", { count: total });
       items.length = 0;
       await db.sources.put({
         ...candidate,
@@ -226,6 +229,7 @@ export const useStore = create<State>((set, get) => ({
         message: `${total} itens importados${epgWarning ? " · EPG indisponível; catálogo preservado" : ""}`,
       });
     } catch (error) {
+      recordDiagnostic("catalog-error", { code: signal.aborted ? "ABORT" : "IMPORT" });
       const errorName = error instanceof Error ? error.name : "ImportError";
       const storageFull = String((error as any)?.message || "").includes(
         "QuotaExceededError",

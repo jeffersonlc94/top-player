@@ -1,6 +1,7 @@
 import { TVSelect } from "../components/TVSelect";
 import { classify } from "../models/catalog";
 import { ImportFile } from "../components/ImportFile";
+import { deferAutomaticCatalogRefresh } from "../performance/tasks";
 import { useState } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
@@ -17,6 +18,7 @@ const fresh = (): Source => ({
   interval: 24,
 });
 export function SourceSettings() {
+  const manualRefresh = useStore((state) => deferAutomaticCatalogRefresh(state.items.length));
   const { sources, settings, configure, refresh, load, busy, updateEpg } =
     useStore();
   const [form, setForm] = useState<Source | null>(null),
@@ -44,6 +46,7 @@ export function SourceSettings() {
       </header>
       <section>
         <h2>Fontes de conteúdo</h2>
+        {manualRefresh && <p>Para atualizar o catálogo nesta TV, use Atualizar na lista desejada.</p>}
         <p>Adicione somente fontes às quais você tenha direito de acesso.</p>
         {busy && (
           <button onClick={() => useStore.getState().cancelImport()}>

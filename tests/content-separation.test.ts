@@ -1,7 +1,9 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parseM3U } from "../src/providers/M3UProvider";
-import { importXtream } from "../src/providers/XtreamProvider";
+import { episodes, importXtream } from "../src/providers/XtreamProvider";
+import { metadataSourceFor, repairEpisodeUrl } from "../src/services/metadata";
+import { sharedPosterUrls, usablePoster } from "../src/services/artwork";
 import { identifyContent, normalizeMedia } from "../src/models/catalog";
 import { db, loadCatalog, replaceCatalog } from "../src/database/db";
 import type { Source } from "../src/models";
@@ -23,6 +25,28 @@ beforeEach(async () => {
   await db.sources.clear();
 });
 afterEach(() => vi.unstubAllGlobals());
+it("prioriza pôster e suprime imagem genérica compartilhada por títulos diferentes", async () => {
+  const image = "https://media.example/default.jpg";
+  const rows = await parseM3U("#EXTM3U\n" + Array.from({ length: 4 }, (_, index) =>
+    `#EXTINF:-1 tvg-logo="${image}" group-title="Filmes",Título ${index}\nhttps://media.example/movie/u/p/${index}.mp4`,
+  ).join("\n") + `\n#EXTINF:-1 tvg-logo="${image}" poster="/real.jpg" group-title="Filmes",Outro\nhttps://media.example/movie/u/p/8.mp4`, { ...source });
+  const shared = sharedPosterUrls(rows);
+  expect(usablePoster(rows[0].image, rows[0].title, shared)).toBeUndefined();
+  expect(usablePoster(rows[4].image, rows[4].title, shared)).toBe("https://media.example/real.jpg");
+});
+it("episódio da API do M3U usa a rota Xtream sem get.php, inclusive ao recuperar o cache", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+    episodes: { 1: [{ id: 17, episode_num: 1, container_extension: "mp4", direct_source: "ftp://invalid.example/a" }] },
+  }))));
+  const bridge = metadataSourceFor(source)!;
+  const [episode] = await episodes(bridge, {
+    id: "series", externalId: "1", sourceId: source.id, kind: "series",
+    title: "Fúria (2026)", category: "Séries", added: 0,
+  });
+  expect(new URL(episode.url!).pathname).toBe("/series/test/test/17.mp4");
+  const old = episode.url!.replace("/series/", "/get.php/series/");
+  expect(repairEpisodeUrl(source, episode, old)).toBe(episode.url);
+});
 it("separa VOD genérico, rotas de CDN e sinais de tipo contraditórios", () => {
   expect(identifyContent("História S01E02", "Netflix", "https://media.example/file.mkv", { "stream-type": "vod" }).kind).toBe("series");
   expect(identifyContent("História S01E02", "Filmes", "https://media.example/movie/u/p/1.mp4").kind).toBe("unknown");

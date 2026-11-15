@@ -11,8 +11,8 @@ import { identifyFormat } from "../player/formats";
 import type { Media, Source } from "../models";
 import { validUrl } from "../security/urls";
 
-function playlistArtwork(meta: Record<string, string>, base: string) {
-  for (const field of ["tvg-logo", "cover", "logo", "poster"]) {
+function playlistArtwork(meta: Record<string, string>, base: string, live: boolean) {
+  for (const field of live ? ["tvg-logo", "logo", "cover", "poster"] : ["poster", "cover", "tvg-logo", "logo"]) {
     const value = meta[field]?.trim();
     if (!value) continue;
     try {
@@ -163,7 +163,7 @@ export async function parseM3U(
             ? retainedMeta
             : undefined,
           url,
-          image: playlistArtwork(meta, source.url),
+          image: playlistArtwork(meta, source.url, kind === "live"),
           description:
             meta["description"] || meta["plot"] || meta["tvg-description"],
           year: meta["year"] || meta["release-date"]?.slice(0, 4),

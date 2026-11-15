@@ -162,6 +162,21 @@ test("cores e estilo de legenda persistem sem seletor nativo na TV", async ({
   });
 });
 
+test("log local registra interrupção e erro sem gravar a mensagem original", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("top-player:diagnostic-session", "1"));
+  await page.goto("/");
+  await page.evaluate(() => window.dispatchEvent(new ErrorEvent("error", {
+    message: "token-sintetico-privado",
+  })));
+  await page.getByRole("button", { name: "⚙ Configurações", exact: true }).click();
+  await page.getByRole("button", { name: "Armazenamento", exact: true }).click();
+  await page.getByRole("button", { name: "Log de falhas", exact: true }).click();
+  const log = page.getByRole("dialog", { name: "Log de falhas" });
+  await expect(log).toContainText("previous-session-interrupted");
+  await expect(log).toContainText("script-error");
+  await expect(log).not.toContainText("token-sintetico-privado");
+});
+
 test("paleta aplica cores pelo controle na aparência e nas legendas", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "⚙ Configurações", exact: true }).click();
@@ -908,6 +923,12 @@ test("séries visíveis atualizam capas e episódios automaticamente sem consult
                     container_extension: "mp4",
                     info: { plot: "Episódio da fonte" },
                   },
+                  {
+                    id: Number(id) + 2,
+                    episode_num: 2,
+                    title: "Segundo episódio",
+                    container_extension: "mp4",
+                  },
                 ],
               },
             },
@@ -964,8 +985,17 @@ test("séries visíveis atualizam capas e episódios automaticamente sem consult
     page.getByText("Primeiro episódio", { exact: false }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "▶ Assistir episódio", exact: true }),
+    page.getByRole("button", { name: "▶ Assistir episódio", exact: true }).first(),
   ).toBeVisible();
+  await page.getByRole("combobox", { name: "Temporada", exact: true }).focus();
+  const episodeRows = page.locator(".details-body .episode");
+  const watch = (index: number) => episodeRows.nth(index).getByRole("button", { name: /Assistir episódio/ });
+  await page.keyboard.press("ArrowDown");
+  await expect(watch(0)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(episodeRows.first().getByRole("button", { name: "Marcar assistido" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(watch(1)).toBeFocused();
   const before = await page.locator(".details-header").boundingBox();
   await page
     .locator(".details-body")

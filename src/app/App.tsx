@@ -1,5 +1,6 @@
 import { useTvNetworkServer } from "../lan/server";
 import { useCatalogArtwork } from "../services/catalogArtwork";
+import { sharedPosterUrls, usablePoster } from "../services/artwork";
 import { useTmdbSync, withTmdb } from "../services/tmdbSync";
 import { prefetchImages } from "../cache/images";
 import { Icon } from "../components/Icon";
@@ -8,6 +9,8 @@ import { useShallow } from "zustand/react/shallow";
 import { startManagement } from "../services/managementClient";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "./store";
+import { deferAutomaticCatalogRefresh } from "../performance/tasks";
+import { closeDiagnosticSession, recordDiagnostic } from "../performance/sessionLog";
 import { SettingsScreen } from "../screens/Settings";
 import { LiveTV } from "../screens/LiveTV";
 import { Catalog } from "../screens/Catalog";
@@ -81,12 +84,19 @@ export function App() {
     liveRows = useRef<Media[]>([]),
     previousChannel = useRef<Media | null>(null),
     navRef = useRef<HTMLElement | null>(null);
+  const sharedPosters = useMemo(() => sharedPosterUrls(items), [items]);
   const visible = useMemo(() => {
     const enabled = new Set(sources.filter((s) => s.enabled).map((s) => s.id));
     return items.filter(
       (m) => enabled.has(m.sourceId) && !(m.kind === "live" && !m.url),
-    ).map((item) => withTmdb(item, settings.tmdbEnabled));
-  }, [items, sources, settings.tmdbEnabled]);
+    ).map((item) => {
+      const projected = withTmdb(item, settings.tmdbEnabled);
+      if (projected.kind !== "movie" && projected.kind !== "series") return projected;
+      const image = usablePoster(projected.image, projected.title, sharedPosters) ||
+        usablePoster(item.image, item.title, sharedPosters);
+      return image === projected.image ? projected : { ...projected, image };
+    });
+  }, [items, sources, settings.tmdbEnabled, sharedPosters]);
   const movies = useMemo(
       () => visible.filter((m) => m.kind === "movie"),
       [visible],
@@ -218,7 +228,7 @@ export function App() {
             (s.interval > 0 &&
               Date.now() - (s.updated || 0) > s.interval * 3600000)),
       );
-      if (source && !playingRef.current) {
+      if (source && !playingRef.current && !deferAutomaticCatalogRefresh(state.items.length)) {
         attempts.set(source.id, Date.now());
         void state.refresh(source);
       } else {
@@ -522,7 +532,7 @@ export function App() {
         </footer>
       </main>
       {detail && !playing && (
-        <Details
+        <Details sharedPosters={sharedPosters}
           item={detail}
           onClose={() => {
             setDetail(null);
@@ -570,7 +580,11 @@ export function App() {
               <button
                 onClick={() => {
                   const app = (window as any).tizen?.application;
-                  if (app) app.getCurrentApplication().exit();
+                  if (app) {
+                    recordDiagnostic("app-exit");
+                    closeDiagnosticSession();
+                    app.getCurrentApplication().exit();
+                  }
                   else {
                     setExit(false);
                     setNotice("Feche a aba para sair do navegador.");
