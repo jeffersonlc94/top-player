@@ -44,6 +44,7 @@ export class GuideBoundary extends Component<
 }
 export function Guide({
   channels,
+  restoreChannel,
   categories,
   category,
   onCategory,
@@ -52,6 +53,7 @@ export function Guide({
   onHighlight,
 }: {
   channels: Media[];
+  restoreChannel?: { id: string };
   categories: [string, number][];
   category: string;
   onCategory: (value: string) => void;
@@ -80,6 +82,7 @@ export function Guide({
       safe(saved.start, Math.floor(Date.now() / half) * half - half),
     ),
     [selectedId, setSelectedId] = useState(String(saved.selectedId || "")),
+    [programmeFocus, setProgrammeFocus] = useState(false),
     [count, setCount] = useState(5),
     [now, setNow] = useState(Date.now()),
     [detail, setDetail] = useState<{
@@ -87,7 +90,10 @@ export function Guide({
       programme: Programme;
     } | null>(null);
   const grid = useRef<HTMLDivElement>(null),
-    root = useRef<HTMLElement>(null);
+    root = useRef<HTMLElement>(null),
+    restored = useRef(restoreChannel);
+  const restorable = !!restoreChannel && restored.current !== restoreChannel &&
+    channels.some((m) => m.id === restoreChannel.id);
   const shift = useStore((s) => s.settings.epgShift),
     sources = useStore((s) => s.sources);
   const selectedIndex = Math.max(
@@ -102,7 +108,8 @@ export function Guide({
   const data = useVisibleEpg(visible, start - half, start + span + half, shift);
   const selected = channels[selectedIndex],
     selectedRows = selected ? data.rows.get(selected.id) || [] : [],
-    programme = selectedRows.find((p) => p.start <= time && p.end > time);
+    highlightTime = programmeFocus ? time : now,
+    programme = selectedRows.find((p) => p.start <= highlightTime && p.end > highlightTime);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(t);
@@ -127,16 +134,28 @@ export function Guide({
     onHighlight(selected, programme);
   }, [selected?.id, programme?.id, data.loading]);
   useLayoutEffect(() => {
+    if (document.querySelector(".tv-select-backdrop .tv-options")) return;
     if (detail) {
       root.current
         ?.querySelector<HTMLElement>('[role="dialog"] button')
         ?.focus();
       return;
     }
+    if (restoreChannel && restorable) {
+      if (programmeFocus) {
+        setProgrammeFocus(false);
+        return;
+      }
+      if (selected?.id !== restoreChannel.id) {
+        setSelectedId(restoreChannel.id);
+        return;
+      }
+      if (selected?.id === restoreChannel.id) restored.current = restoreChannel;
+    }
     root.current
       ?.querySelector<HTMLElement>('[data-guide-selected="true"]')
       ?.focus();
-  }, [selected?.id, time, data.loading, detail]);
+  }, [selected?.id, time, programmeFocus, data.loading, detail, restoreChannel, restorable]);
   useEffect(() => {
     let stopped = false;
     const timer = setTimeout(() => {
@@ -181,6 +200,7 @@ export function Guide({
     e.preventDefault();
     e.stopPropagation();
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      setProgrammeFocus(false);
       const index = Math.max(
         0,
         Math.min(
@@ -191,6 +211,15 @@ export function Guide({
       if (index === selectedIndex && e.key === "ArrowUp")
         root.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
       else if (channels[index]) setSelectedId(channels[index].id);
+    } else if ((e.target as HTMLElement).closest(".guide-channel")) {
+      if (e.key !== "ArrowRight") return;
+      const visibleProgrammes = selectedRows.filter((p) => p.end > start && p.start < start + span);
+      const target = visibleProgrammes.find((p) => p.start <= now && p.end > now) ||
+        visibleProgrammes.find((p) => p.start > now) || visibleProgrammes[0];
+      if (target) {
+        setProgrammeFocus(true);
+        setTime(Math.max(target.start, start));
+      }
     } else {
       const position = selectedRows.findIndex(
         (p) => p.start <= time && p.end > time,
@@ -203,6 +232,10 @@ export function Guide({
           : position > 0
             ? selectedRows[position - 1]
             : [...selectedRows].reverse().find((p) => p.end <= time);
+      if (e.key === "ArrowLeft" && (!next || next.end <= start)) {
+        setProgrammeFocus(false);
+        return;
+      }
       moveTime(
         next ? next.start + 1 : time + (e.key === "ArrowRight" ? half : -half),
       );
@@ -282,7 +315,7 @@ export function Guide({
               .filter((p) => p.end > start && p.start < start + span)
               .slice(0, 48),
             active = media.id === selected?.id;
-          const focused = rows.find((p) => p.start <= time && p.end > time);
+          const focused = programmeFocus ? rows.find((p) => p.start <= time && p.end > time) : undefined;
           return (
             <div className="guide-row" role="row" key={media.id}>
               <button
@@ -290,7 +323,10 @@ export function Guide({
                 data-guide-cell
                 data-guide-selected={active && !focused}
                 tabIndex={active && !focused ? 0 : -1}
-                onFocus={() => setSelectedId(media.id)}
+                onFocus={() => {
+                  setSelectedId(media.id);
+                  setProgrammeFocus(false);
+                }}
                 onClick={() => onSelect(media)}
               >
                 <span className="guide-logo">
@@ -330,6 +366,7 @@ export function Guide({
                       }}
                       onFocus={() => {
                         setSelectedId(media.id);
+                        setProgrammeFocus(true);
                         if (!(p.start <= time && p.end > time))
                           setTime(p.start + 1);
                       }}

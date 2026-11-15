@@ -6,6 +6,7 @@ import { useStore } from "../app/store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Kind, Media } from "../models";
 import { MediaCard } from "../components/MediaCard";
+const titleOrder = new Intl.Collator("pt-BR");
 export function Catalog({
   title,
   items,
@@ -174,7 +175,7 @@ export function Catalog({
         )
         .sort((a, b) =>
           sort === "alpha"
-            ? a.title.localeCompare(b.title, "pt-BR")
+            ? titleOrder.compare(a.title, b.title)
             : mode === "continue"
               ? (b.lastWatched || 0) - (a.lastWatched || 0)
               : b.added - a.added,
@@ -416,7 +417,7 @@ export function Catalog({
           )}
         </div>
         {rows.length ? (
-          <div className="cards">
+          <div className="cards" data-continuous={continuous ? "" : undefined}>
             {rows
               .slice(visibleStart, visibleEnd)
               .map((m) => (

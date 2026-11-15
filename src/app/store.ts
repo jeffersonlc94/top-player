@@ -105,47 +105,37 @@ export const useStore = create<State>((set, get) => ({
     } catch {}
     set({
       sources,
-      categoryHints: sources.flatMap((s) =>
-        (s.categories || []).map((c) => ({
-          sourceId: s.id,
-          kind: c.kind,
-          name: c.name,
-        })),
-      ),
       epg,
       settings: merged,
       settingsReady: true,
       catalogLoading: true,
     });
     try {
-      const items = await loadCatalog((items, complete) =>
-        set({ items, catalogLoading: !complete }),
-      );
-      set({ items });
-    } finally {
+      const items = await loadCatalog();
+      set({
+        items,
+        categoryHints: sources.flatMap((s) =>
+          (s.categories || []).map((c) => ({
+            sourceId: s.id,
+            kind: c.kind,
+            name: c.name,
+          })),
+        ),
+        catalogLoading: false,
+      });
+    } catch (error) {
       set({ catalogLoading: false });
+      throw error;
     }
   },
   refresh: async (s) => {
     if (get().busy || get().catalogLoading) return;
     importController = new AbortController();
     const signal = importController.signal;
-    let before = get().items;
-    const preview = before.every((m) => m.sourceId !== s.id);
-    const memoryBounded = !preview && before.length > 30000;
-    if (memoryBounded) {
-      before = before.filter((m) => m.sourceId !== s.id);
-      set({
-        items: before,
-        busy: true,
-        message: "Preparando atualização do catálogo…",
-      });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
     const candidate = { ...s };
-    let provisional: Media[] = [];
     let imported: Media[] = [];
     let lastBatch = 0;
+    let received = 0;
     set({
       busy: true,
       message: "Atualizando fonte…",
@@ -157,29 +147,21 @@ export const useStore = create<State>((set, get) => ({
       const items = await importSource(candidate, {
         signal,
         onBatch: (batch) => {
-          if (!preview && !memoryBounded) return;
-          provisional.push(...batch);
+          received += batch.length;
           if (performance.now() - lastBatch > 750) {
             set({
-              items: before.concat(provisional),
-              message: `Recebendo catálogo: ${provisional.length.toLocaleString("pt-BR")} registros`,
+              message: `Recebendo catálogo: ${received.toLocaleString("pt-BR")} registros`,
             });
             lastBatch = performance.now();
           }
         },
         onCategories: (kind, names) =>
           set({
-            categoryHints: get()
-              .categoryHints.filter(
-                (h) => h.sourceId !== s.id || h.kind !== kind,
-              )
-              .concat(names.map((name) => ({ sourceId: s.id, kind, name }))),
             message: `Carregando ${kind === "live" ? "canais" : kind === "movie" ? "filmes" : "séries"}: ${names.length} categorias`,
           }),
       });
       imported = items;
       signal.throwIfAborted();
-      provisional.length = 0;
       const total = items.length;
       candidate.catalogRevision = Date.now();
       for (const m of items) m.catalogRevision = candidate.catalogRevision;
@@ -200,7 +182,6 @@ export const useStore = create<State>((set, get) => ({
       });
       set({ message: "Organizando cache do catálogo…" });
       await trimCache(get().settings.cacheMB);
-      if (memoryBounded || preview) set({ items: before });
       await get().load();
       if (candidate.importReport) {
         candidate.importReport.stored = contentCounts(
@@ -250,16 +231,12 @@ export const useStore = create<State>((set, get) => ({
         "QuotaExceededError",
       );
       imported.length = 0;
-      provisional.length = 0;
-      if (memoryBounded) set({ items: before });
       console.warn("[TOP PLAYER] import failed", {
         errorType: errorName,
         storageFull,
         protocol: s.type,
         cancelled: signal.aborted,
       });
-      if (memoryBounded) await get().load();
-      else if (preview) set({ items: before });
       set({
         message: signal.aborted
           ? "Importação cancelada; catálogo anterior preservado"

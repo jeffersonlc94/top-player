@@ -33,6 +33,27 @@ export function nextFocus(
 let enterDown = false;
 const textFields = 'textarea,input:not([type]),input[type="text"],input[type="search"],input[type="url"],input[type="email"],input[type="password"],input[type="number"],input[type="tel"]';
 
+function neighboringCard(active: HTMLElement, direction: string) {
+  const grid = active.parentElement;
+  if (!active.matches(".card") || !grid?.matches(".catalog-screen .cards")) return;
+  const columns = getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
+  const index = Array.prototype.indexOf.call(grid.children, active);
+  const column = index % columns;
+  const offset = direction === "ArrowDown" ? columns :
+    direction === "ArrowUp" ? -columns :
+    direction === "ArrowRight" && column < columns - 1 ? 1 :
+    direction === "ArrowLeft" && column > 0 ? -1 : 0;
+  if (!offset) return;
+  const next = grid.children[index + offset];
+  if (next instanceof HTMLButtonElement && !next.disabled) return next;
+  if (direction === "ArrowDown" && grid.hasAttribute("data-continuous")) {
+    const last = grid.lastElementChild;
+    if (index - column + columns < grid.children.length && last instanceof HTMLButtonElement)
+      return last;
+    return active;
+  }
+}
+
 export function installRemote(back: () => void) {
   const onTv = Boolean((window as Window & { tizen?: unknown }).tizen);
   const guarded = new Set<HTMLInputElement | HTMLTextAreaElement>();
@@ -135,7 +156,7 @@ export function installRemote(back: () => void) {
     if (e.defaultPrevented || e.isComposing || !e.key.startsWith("Arrow")) return;
     const root = document.querySelector('dialog[open], [role="dialog"]') || document;
     const active = document.activeElement as HTMLElement;
-    const settingsGroup = active?.closest(".settings-content,.settings-tabs");
+    const verticalGroup = active?.closest(".settings-content,.settings-tabs,.catalog-categories,.live-categories,.live-channels");
     const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
     if (
       ["INPUT", "TEXTAREA"].includes(active?.tagName) &&
@@ -143,9 +164,15 @@ export function installRemote(back: () => void) {
       !["ArrowUp", "ArrowDown"].includes(e.key)
     )
       return;
+    const card = active && root.contains(active) && neighboringCard(active, e.key);
+    if (card) {
+      e.preventDefault();
+      card.focus({ preventScroll: true });
+      return;
+    }
     const items = [];
     const rects = [];
-    const scope = vertical && settingsGroup && root.contains(settingsGroup) ? settingsGroup : root;
+    const scope = vertical && verticalGroup && root.contains(verticalGroup) ? verticalGroup : root;
     for (const el of scope.querySelectorAll<HTMLElement>(
       'button,input,select,textarea,a[href],[tabindex="0"]',
     )) {
@@ -157,8 +184,18 @@ export function installRemote(back: () => void) {
     }
     e.preventDefault();
     const index = items.indexOf(active);
+    if (index < 0 && root === document) {
+      const liveFocus = items.find((el) => el.matches(
+        '.live-workspace [data-restore-live-focus="true"], .live-workspace [data-guide-selected="true"], .live-categories button[aria-pressed="true"]',
+      )) || items.find((el) => el.matches(".live-workspace .live-channel"));
+      const destination = liveFocus || items.find((el) => el.matches('.app-sidebar [aria-current="page"]'));
+      if (destination) {
+        destination.focus();
+        return;
+      }
+    }
     let next = items[nextFocus(rects, index, e.key)];
-    if (vertical && settingsGroup && index >= 0) {
+    if (vertical && verticalGroup && index >= 0) {
       const candidates =
         e.key === "ArrowDown"
           ? rects.slice(index + 1)

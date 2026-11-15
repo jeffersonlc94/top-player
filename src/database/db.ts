@@ -214,6 +214,12 @@ export async function replaceCatalog(
   progress?: (done: number, total: number) => void,
   signal?: AbortSignal,
 ) {
+  const cooperate = timeSlice();
+  let processed = 0;
+  const checkpoint = async () => {
+    signal?.throwIfAborted();
+    await cooperate();
+  };
   const added = new Map<string, number>();
   const personal: Media[] = [];
   const legacyIds: string[] = [];
@@ -233,12 +239,19 @@ export async function replaceCatalog(
   const previous = await db.catalog
     .where("sourceId")
     .equals(sourceId)
-    .toArray();
+    .primaryKeys();
   const incoming = new Map<string, Media>();
-  for (const m of items) incoming.set(m.id, m);
+  for (const m of items) {
+    incoming.set(m.id, m);
+    if (++processed % 256 === 0) await checkpoint();
+  }
   const rawIds = new Set(personal.map((m) => m.id));
-  for (const chunk of previous)
+  for (const key of previous) {
+    await checkpoint();
+    const chunk = await db.catalog.get(key);
+    if (!chunk) continue;
     for (const old of await decode(chunk)) {
+      if (++processed % 256 === 0) await checkpoint();
       const current = incoming.get(old.id);
       if (!current) {
         if (
@@ -286,15 +299,20 @@ export async function replaceCatalog(
         customized: old.customized ?? current.customized,
       });
     }
+  }
   incoming.clear();
   rawIds.clear();
   const byId = new Map(personal.map((m) => [m.id, m]));
   const byAddress = new Map<string, Media[]>(),
     byUrl = new Map<string, Media[]>(),
     byRoot = new Map<string, Media[]>();
-  const append = (map: Map<string, Media[]>, key: string, m: Media) =>
-    map.set(key, [...(map.get(key) || []), m]);
+  const append = (map: Map<string, Media[]>, key: string, m: Media) => {
+    const rows = map.get(key);
+    if (rows) rows.push(m);
+    else map.set(key, [m]);
+  };
   for (const m of personal) {
+    if (++processed % 256 === 0) await checkpoint();
     if (m.url) {
       append(byAddress, m.url + "\n" + m.category, m);
       append(byUrl, m.url, m);
@@ -304,6 +322,7 @@ export async function replaceCatalog(
   const newUrlCounts = new Map<string, number>(),
     newRootCounts = new Map<string, number>();
   for (const m of items) {
+    if (++processed % 256 === 0) await checkpoint();
     if (m.url && byUrl.has(m.url))
       newUrlCounts.set(m.url, (newUrlCounts.get(m.url) || 0) + 1);
     else if (!m.url) {
@@ -317,6 +336,7 @@ export async function replaceCatalog(
   const consumed = new Set<string>(),
     migrated: Media[] = [];
   for (const m of items) {
+    if (++processed % 256 === 0) await checkpoint();
     const address = m.url + "\n" + m.category,
       root = m.title + "\n" + m.category;
     const matches = byId.has(m.id)
@@ -386,12 +406,13 @@ export async function replaceCatalog(
     .concat(migrated);
   const prepared: CatalogChunk[] = [];
   const retained = new Set<string>();
-  for (let offset = 0; offset < items.length; offset += 5000) {
+  const chunkSize = 1500;
+  for (let offset = 0; offset < items.length; offset += chunkSize) {
     signal?.throwIfAborted();
     const batch = items
-      .slice(offset, offset + 5000)
+      .slice(offset, offset + chunkSize)
       .map((m) => ({ ...m, added: added.get(m.id) ?? m.added }));
-    const id = prefix + Math.floor(offset / 5000);
+    const id = prefix + Math.floor(offset / chunkSize);
     prepared.push({
       id,
       sourceId,
@@ -400,7 +421,7 @@ export async function replaceCatalog(
       updated: Date.now(),
     });
     retained.add(id);
-    progress?.(Math.min(offset + 5000, items.length), items.length);
+    progress?.(Math.min(offset + chunkSize, items.length), items.length);
     await new Promise((r) => setTimeout(r, 0));
   }
   signal?.throwIfAborted();
@@ -414,7 +435,7 @@ export async function replaceCatalog(
     if (preserved.length) await db.media.bulkPut(preserved);
     await db.catalog.bulkPut(prepared);
     await db.catalog.bulkDelete(
-      previous.filter((c) => !retained.has(c.id)).map((c) => c.id),
+      previous.filter((id) => !retained.has(id)),
     );
   });
 }

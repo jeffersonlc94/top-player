@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { HomeHero } from "../components/HomeHero";
 import { useShallow } from "zustand/react/shallow";
 import { startManagement } from "../services/managementClient";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "./store";
 import { SettingsScreen } from "../screens/Settings";
 import { LiveTV } from "../screens/LiveTV";
@@ -68,9 +68,12 @@ export function App() {
     [presentation, setPresentation] = useState<"preview" | "fullscreen">(
       "fullscreen",
     ),
+    [liveReturn, setLiveReturn] = useState<{ id: string }>(),
     [exit, setExit] = useState(false),
     [notice, setNotice] = useState(""),
     [loaded, setLoaded] = useState(false);
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
   useTvNetworkServer(settingsReady && settings.tvNetworkEnabled);
   useCatalogArtwork(settingsReady && !catalogLoading && !busy && !playing, section);
   const tmdbStatus = useTmdbSync(loaded && !catalogLoading && !busy, settings.tmdbEnabled, settings.tmdbToken);
@@ -84,9 +87,6 @@ export function App() {
       (m) => enabled.has(m.sourceId) && !(m.kind === "live" && !m.url),
     ).map((item) => withTmdb(item, settings.tmdbEnabled));
   }, [items, sources, settings.tmdbEnabled]);
-  useEffect(() => {
-    if (catalogLoading && visible.some((item) => !item.episode)) setLoaded(true);
-  }, [catalogLoading, visible]);
   const movies = useMemo(
       () => visible.filter((m) => m.kind === "movie"),
       [visible],
@@ -218,7 +218,7 @@ export function App() {
             (s.interval > 0 &&
               Date.now() - (s.updated || 0) > s.interval * 3600000)),
       );
-      if (source) {
+      if (source && !playingRef.current) {
         attempts.set(source.id, Date.now());
         void state.refresh(source);
       } else {
@@ -234,6 +234,13 @@ export function App() {
     return () => clearInterval(t);
   }, []);
   const stop = () => setPlaying(null);
+  const returnToLive = (id: string) => {
+    setLiveReturn({ id });
+    setPresentation("preview");
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(".live-channel.is-playing")?.focus(),
+    );
+  };
   const back = () => {
     if (exit) {
       setExit(false);
@@ -249,12 +256,7 @@ export function App() {
       return;
     if (playing) {
       if (playing.item.kind === "live" && presentation === "fullscreen") {
-        setPresentation("preview");
-        requestAnimationFrame(() =>
-          document
-            .querySelector<HTMLElement>(".live-channel.is-playing")
-            ?.focus(),
-        );
+        returnToLive(playing.item.id);
       } else stop();
       return;
     }
@@ -288,10 +290,10 @@ export function App() {
     if (useStore.getState().settings.lastSection !== name)
       void configure({ lastSection: name });
   };
-  const select = (m: Media) => {
+  const select = useCallback((m: Media) => {
     previous.current = document.activeElement as HTMLElement;
     setDetail(m);
-  };
+  }, []);
   const play = (m: Media, startAt?: number, preview = false) => {
     if (!m.url) {
       setNotice("A fonte não forneceu URL de reprodução.");
@@ -467,6 +469,7 @@ export function App() {
               select(m);
             }}
             items={live}
+            restoreChannel={liveReturn}
             playingId={
               playing?.item.kind === "live" ? playing.item.id : undefined
             }
@@ -536,12 +539,7 @@ export function App() {
           onFullscreen={() => setPresentation("fullscreen")}
           onClose={() => {
             if (playing.item.kind === "live" && presentation === "fullscreen") {
-              setPresentation("preview");
-              requestAnimationFrame(() =>
-                document
-                  .querySelector<HTMLElement>(".live-channel.is-playing")
-                  ?.focus(),
-              );
+              returnToLive(playing.item.id);
             } else stop();
           }}
           onChannel={channel}

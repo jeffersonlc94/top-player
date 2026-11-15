@@ -77,7 +77,7 @@ it("atualiza somente EPG sem baixar novamente o catálogo", async () => {
   expect(useStore.getState().message).toContain("1 programas");
 });
 
-it("atualização grande libera a cópia em memória e recupera o catálogo salvo quando a fonte falha", async () => {
+it("atualização grande mantém o catálogo publicado quando a fonte falha", async () => {
   const { replaceCatalog } = await import("../src/database/db");
   const source: Source = {
     id: "bounded",
@@ -108,7 +108,7 @@ it("atualização grande libera a cópia em memória e recupera o catálogo salv
     settings: defaults,
   });
   vi.mocked(importSource).mockImplementationOnce(async () => {
-    expect(useStore.getState().items).toHaveLength(0);
+    expect(useStore.getState().items).toBe(items);
     expect(useStore.getState().busy).toBe(true);
     throw Error("network");
   });

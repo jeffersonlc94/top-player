@@ -1,6 +1,7 @@
 import { useSupplementalTracks } from "../services/supplementalTracks";
 import { Timeline } from "../components/Timeline";
 import { TrackMenu } from "../components/TrackMenu";
+import { LiveProgramme } from "../components/LiveProgramme";
 import {
   itemPreferences,
   saveItemPreferences,
@@ -72,7 +73,7 @@ export function Player({
     tracks,
     duration,
     settings.managerUrl,
-    settings.probeLanguages && settings.player === "auto" && !!avplay(),
+    item.kind !== "live" && settings.probeLanguages && settings.player === "auto" && !!avplay(),
   );
   const supplementalApplied = useRef<Record<string, number>>({});
   useEffect(() => {
@@ -341,7 +342,7 @@ export function Player({
           },
           onSubtitle: (text: string, ms: number) => {
             if (
-              cancelled ||
+              item.kind === "live" || cancelled ||
               generation !== attemptGeneration ||
               !(
                 preferences.current.subtitleEnabled ??
@@ -381,7 +382,8 @@ export function Player({
         if (cancelled) return;
         updateRect();
         adapter.current.subtitle(
-          preferences.current.subtitleEnabled ?? captionRef.current.enabled,
+          item.kind !== "live" &&
+            (preferences.current.subtitleEnabled ?? captionRef.current.enabled),
         );
         if (preferences.current.subtitleDelay)
           try {
@@ -393,7 +395,8 @@ export function Player({
 
         healthySince = Date.now();
         setStatus("Reproduzindo");
-        if (item.kind === "live") void patch(item, { lastWatched: Date.now() });
+        if (item.kind === "live")
+          void useStore.getState().saveProgress(item, { lastWatched: Date.now() }).catch(() => {});
       } catch (error) {
         if (generation !== attemptGeneration) return;
         fail(error instanceof Error ? error.message : "STREAM");
@@ -478,9 +481,10 @@ export function Player({
     };
   }, [item.id, startAt, settings.player]);
   useEffect(() => {
-    adapter.current?.subtitle(subtitlesEnabled);
-    if (!subtitlesEnabled) setCaption("");
-  }, [subtitlesEnabled]);
+    const enabled = item.kind !== "live" && subtitlesEnabled;
+    adapter.current?.subtitle(enabled);
+    if (!enabled) setCaption("");
+  }, [subtitlesEnabled, item.kind]);
   useEffect(() => {
     if (preview || trackMenu) {
       setControls(true);
@@ -629,11 +633,11 @@ export function Player({
     >
       <object type="application/avplayer" className="av-object" />
       <video ref={video} playsInline />
-      <Subtitle
+      {item.kind !== "live" && <Subtitle
         text={caption}
         style={{ ...settings.subtitles, enabled: subtitlesEnabled }}
         preview={preview}
-      />
+      />}
       {!preview &&
         !trackMenu &&
         upcomingEpisode &&
@@ -647,7 +651,7 @@ export function Player({
             </button>
           </div>
         )}
-      {trackMenu && !preview && (
+      {trackMenu && !preview && item.kind !== "live" && (
         <TrackMenu
           tracks={supplemental.tracks}
           probeStatus={supplemental.status}
@@ -687,6 +691,7 @@ export function Player({
               ]}
         </span>
         <h1>{item.title}</h1>
+        {!preview && item.kind === "live" && <LiveProgramme key={item.id} channel={item} />}
         <p role="status">{status}</p>
         {item.kind !== "live" && (
           <Timeline
@@ -716,7 +721,7 @@ export function Player({
                   <button onClick={() => seek(30000)}>+30 s</button>
                 </>
               )}
-              {tracks.length > 0 && (
+              {item.kind !== "live" && tracks.length > 0 && (
                 <button
                   className="track-trigger"
                   aria-expanded={trackMenu}

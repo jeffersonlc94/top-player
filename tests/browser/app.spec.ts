@@ -1,4 +1,4 @@
-import { test, expect, type Locator } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 async function choose(locator: Locator, value: string) {
   await locator.click();
   await locator
@@ -266,8 +266,25 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   });
   await page.getByRole("button", { name: "◉ TV ao Vivo", exact: true }).click();
   await page.getByRole("button", { name: /Todos os canais/ }).click();
-  await page.getByRole("button", { name: /1 ◉ Canal de teste/ }).click();
+  await page.evaluate(async () => {
+    const { useStore } = await import("/src/app/store.ts" as string);
+    (window as any).itemsBeforeLivePlay = useStore.getState().items;
+  });
+  const liveButton = page.getByRole("button", { name: /1 ◉ Canal de teste/ });
+  await liveButton.click();
   await expect(page.locator(".player-preview")).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    const { db } = await import("/src/database/db.ts" as string);
+    return Boolean((await db.media.get("live"))?.lastWatched);
+  })).toBe(true);
+  expect(await page.evaluate(async () => {
+    const { useStore } = await import("/src/app/store.ts" as string);
+    return useStore.getState().items === (window as any).itemsBeforeLivePlay;
+  })).toBe(true);
+  await expect(liveButton).toBeFocused();
+  await liveButton.evaluate((element) => (element as HTMLElement).blur());
+  await page.keyboard.press("ArrowDown");
+  await expect(liveButton).toBeFocused();
   await page.evaluate(() =>
     (window as any).playerProbe.listener.onstreamcompleted(),
   );
@@ -308,6 +325,13 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   await expect(
     page.getByRole("button", { name: /Programa atual/ }),
   ).toBeVisible();
+  const guideChannel = page.locator(".guide-channel").filter({ hasText: "Canal de teste" });
+  await expect(guideChannel).toBeFocused();
+  await expect(page.getByRole("button", { name: /Programa atual/ })).toHaveClass(/programme-now/);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: /Programa atual/ })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(guideChannel).toBeFocused();
   await page.getByRole("button", { name: /Programa futuro/ }).click();
   await expect(
     page.getByRole("dialog", { name: "Programa futuro" }),
@@ -323,6 +347,16 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   await page
     .getByRole("button", { name: "Lista de Canais", exact: true })
     .click();
+  await expect(page.locator(".epg-days button").first()).toBeVisible();
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+    await page.setViewportSize(viewport);
+    for (const selector of [".live-pages", ".epg-days", ".live-program"]) {
+      await expect.poll(async () => {
+        const bounds = await page.locator(selector).boundingBox();
+        return Boolean(bounds && bounds.y >= 0 && bounds.y + bounds.height <= viewport.height);
+      }).toBe(true);
+    }
+  }
   expect(await page.evaluate(() => (window as any).playerProbe.opens)).toBe(2);
   expect(
     await page.evaluate(() =>
@@ -335,6 +369,8 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
 
   await page.getByRole("button", { name: "⛶ Tela cheia", exact: true }).click();
   await expect(page.locator(".player-fullscreen")).toBeVisible();
+  await expect(page.locator(".player-fullscreen h1 + .player-programme")).toHaveText("Programa atual");
+  await expect(page.locator(".player-fullscreen .track-trigger")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator(".player-preview")).toBeVisible();
   expect(await page.evaluate(() => (window as any).playerProbe.opens)).toBe(2);
@@ -591,7 +627,7 @@ test("seletores TV fecham por Voltar sem alterar valor e restauram foco", async 
   await expect(combo).toContainText("60 segundos");
 });
 
-test("primeiro canal mantém foco ao subir e pesquisa só abre pela lupa", async ({
+test("primeiro canal dá acesso aos controles superiores e volta às categorias pela esquerda", async ({
   page,
 }) => {
   await page.goto("/");
@@ -624,14 +660,35 @@ test("primeiro canal mantém foco ao subir e pesquisa só abre pela lupa", async
     await useStore.getState().load();
   });
   await page.getByRole("button", { name: "◉ TV ao Vivo", exact: true }).click();
+  const categorySearch = page.getByRole("textbox", { name: "Pesquisar categorias" });
+  await categorySearch.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("button", { name: "Lista de Canais" })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "Guia de Programação" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".interactive-guide")).toBeVisible();
+  await page.getByRole("button", { name: "Lista de Canais" }).click();
   await page.getByRole("button", { name: "Esportes 65", exact: true }).click();
   const first = page.locator(".live-channel").first();
   await expect(first).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(first).toBeFocused();
+  await expect(page.getByRole("button", { name: "☷ Categorias" })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "Pesquisar canais" })).toBeFocused();
   await expect(
     page.getByRole("textbox", { name: "Pesquisar canais" }),
   ).toHaveCount(0);
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("button", { name: "Guia de Programação" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".interactive-guide")).toBeVisible();
+  await page.getByRole("button", { name: "Lista de Canais" }).click();
+  await first.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("button", { name: "Esportes 65", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(first).toBeFocused();
   for (let i = 0; i < 30; i++) await page.keyboard.press("ArrowDown");
   await expect(page.locator(".live-channel").first()).toBeFocused();
   await expect(
@@ -1408,9 +1465,7 @@ test("Séries antecipa capas na própria TV e mantém pesquisa fixa ao descer", 
   expect(pcRequests).toBe(0);
 });
 
-test("categorias e foco ficam inteiros em Filmes, Séries e TV ao vivo", async ({
-  page,
-}) => {
+async function seedNavigationCategories(page: Page) {
   await page.goto("/");
   await expect(page.getByText("Sua próxima sessão começa aqui")).toBeVisible();
   await page.evaluate(async () => {
@@ -1445,6 +1500,34 @@ test("categorias e foco ficam inteiros em Filmes, Séries e TV ao vivo", async (
     );
     await useStore.getState().load();
   });
+}
+
+test("a seta para baixo mantém o foco no fim das categorias e dos itens", async ({ page }) => {
+  await seedNavigationCategories(page);
+  for (const [name, selector] of [
+    ["▣ Filmes", ".category-scroll"],
+    ["▤ Séries", ".category-scroll"],
+    ["◉ TV ao Vivo", ".live-categories .live-scroll"],
+  ]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    const list = page.locator(selector);
+    const lastCategory = list.locator("button").last();
+    await lastCategory.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(lastCategory).toBeFocused();
+    await page.keyboard.press("Enter");
+    const lastItem = page.locator(selector.startsWith(".live-categories") ? ".live-channel" : ".catalog-content .card").last();
+    await expect(lastItem).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(lastItem).toBeFocused();
+  }
+});
+
+test("categorias e foco ficam inteiros em Filmes, Séries e TV ao vivo", async ({
+  page,
+}) => {
+  await seedNavigationCategories(page);
   for (const [name, selector] of [
     ["▣ Filmes", ".category-scroll"],
     ["▤ Séries", ".category-scroll"],
@@ -1482,6 +1565,7 @@ test("categorias e foco ficam inteiros em Filmes, Séries e TV ao vivo", async (
       .nth(13)
       .evaluate((el) => getComputedStyle(el).outlineOffset);
     expect(parseFloat(focus)).toBeLessThanOrEqual(0);
+
   }
   await page.getByRole("button", { name: "⌂ Início", exact: true }).click();
   const row = page.locator(".home-row").filter({
@@ -1572,6 +1656,17 @@ test("guia virtualiza mil canais e mantém navegação por horário sem abrir v�
     "1000",
   );
   await expect(page.locator('[data-guide-selected="true"]')).toBeFocused();
+  const category = page.getByRole("combobox", { name: "Categoria do guia" });
+  await category.click();
+  const categoryOptions = page.getByRole("listbox", { name: "Categoria do guia" });
+  await expect(categoryOptions.getByRole("option", { name: /Todos os canais/ })).toBeFocused();
+  await page.locator('[data-guide-selected="true"]').evaluate((element) => (element as HTMLElement).focus());
+  await page.keyboard.press("ArrowDown");
+  await expect(categoryOptions.getByRole("option", { name: /Favoritos/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(categoryOptions).toBeHidden();
+  await expect(category).toBeFocused();
+  await page.locator('[data-guide-selected="true"]').focus();
   for (let i = 0; i < 25; i++) await page.keyboard.press("ArrowDown");
   await expect(page.locator('[data-guide-selected="true"]')).toContainText(
     await page.evaluate(() => (window as any).expectedGuideTitle),
@@ -1599,6 +1694,19 @@ test("guia virtualiza mil canais e mantém navegação por horário sem abrir v�
   await expect(page.locator('[data-guide-selected="true"]')).toContainText(
     selected,
   );
+  const playingChannel = page.locator(".guide-channel").filter({ hasText: selected });
+  await playingChannel.click();
+  await playingChannel.click();
+  await expect(page.locator(".player-fullscreen")).toBeVisible();
+  await page.evaluate(() =>
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ChannelUp", keyCode: 427, bubbles: true })),
+  );
+  const playingTitle = await page.locator(".player-fullscreen h1").textContent();
+  expect(playingTitle).not.toBe(selected);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".player-preview h1")).toHaveText(playingTitle!);
+  await expect(page.locator('[data-guide-selected="true"]')).toHaveText(new RegExp(playingTitle!));
+  await expect(page.locator('[data-guide-selected="true"]')).toBeFocused();
 });
 
 test("importação mantém tipos separados após reabrir e oferece diagnóstico sem classificação manual", async ({

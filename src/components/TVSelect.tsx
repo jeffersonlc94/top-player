@@ -3,6 +3,7 @@ import {
   isValidElement,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactElement,
@@ -58,12 +59,21 @@ export function TVSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
     setOpen(false);
     requestAnimationFrame(() => trigger.current?.focus());
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const buttons =
       list.current?.querySelectorAll<HTMLElement>("[role=option]");
-    buttons?.[index]?.focus();
-    buttons?.[index]?.scrollIntoView({ block: "nearest" });
+    const activeOption = buttons?.[index];
+    activeOption?.focus({ preventScroll: true });
+    activeOption?.scrollIntoView({ block: "nearest" });
+    const keepFocus = (event: FocusEvent) => {
+      if (activeOption && event.target instanceof Node && !list.current?.contains(event.target)) {
+        event.stopPropagation();
+        activeOption?.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener("focusin", keepFocus, true);
+    return () => document.removeEventListener("focusin", keepFocus, true);
   }, [open, index]);
   const choose = (i: number) => {
     const option = options[i];
@@ -123,10 +133,10 @@ export function TVSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
                   e.stopPropagation();
                   e.preventDefault();
                   close();
-                } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                } else if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Tab") {
                   e.stopPropagation();
                   e.preventDefault();
-                  const direction = e.key === "ArrowDown" ? 1 : -1;
+                  const direction = e.key === "ArrowUp" || e.shiftKey ? -1 : 1;
                   let next = index;
                   for (let n = 0; n < options.length; n++) {
                     next = (next + direction + options.length) % options.length;

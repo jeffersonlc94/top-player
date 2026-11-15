@@ -22,7 +22,10 @@ it("importa catálogo com múltiplos lotes preservando histórico e outras fonte
   ]);
   const progress: number[] = [];
   await replaceCatalog("large", rows, (done) => progress.push(done));
-  expect(progress).toEqual([0, 5000, 10000, 12001]);
+  expect(progress[0]).toBe(0);
+  expect(progress[progress.length - 1]).toBe(rows.length);
+  expect(progress.length).toBeGreaterThan(2);
+  expect(progress.slice(1).every((done, i) => done > progress[i])).toBe(true);
   expect((await loadCatalog()).length).toBe(12002);
   expect(await db.media.get("large:00042")).toMatchObject({
     favorite: true,

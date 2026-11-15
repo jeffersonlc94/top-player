@@ -6,6 +6,8 @@
   --surface: #16171c;
   --muted: #b4b5bf;
   --accent: #ef3340;
+  --remote-focus: #68f5ff;
+  --remote-focus-edge: #08090c;
   font-size: clamp(22px, 1.25vw, 42px);
   font-weight: 500;
   font-synthesis: weight style;
@@ -61,10 +63,11 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
-a:focus-visible {
-  outline: 5px solid var(--accent);
-  outline-offset: 4px;
-  box-shadow: 0 0 0 2px #fff;
+a:focus-visible,
+[tabindex="0"]:focus-visible {
+  outline: 4px solid var(--remote-focus);
+  outline-offset: -5px;
+  box-shadow: inset 0 0 0 7px var(--remote-focus-edge);
   position: relative;
   z-index: 2;
 }
@@ -1026,6 +1029,10 @@ label.field {
   font-size: 0.85rem;
   color: #fff;
 }
+.player-controls .player-programme {
+  margin: 0;
+  font-weight: 700;
+}
 .player-controls button {
   font-size: 0.85rem;
 }
@@ -1356,11 +1363,6 @@ input[type="file"] {
   overflow: visible;
   -webkit-line-clamp: unset;
 }
-.catalog-screen .card:focus {
-  border-color: white;
-  box-shadow: 0 0 0 5px var(--accent);
-  transform: scale(1.02);
-}
 .catalog-screen .card small {
   font-size: 0.64rem;
 }
@@ -1443,17 +1445,6 @@ input[type="file"] {
   overflow: auto;
   min-height: 0;
   flex: 1;
-}
-.live-screen.live-two-stage:not(.live-mode-guide) {
-  height: auto;
-  min-height: calc(100vh - 4.2rem);
-}
-.live-two-stage:not(.live-mode-guide) > .live-left {
-  height: calc(100vh - 4.2rem);
-}
-.live-two-stage:not(.live-mode-guide) .live-program {
-  overflow: visible;
-  flex: 1 0 auto;
 }
 .live-program h2 {
   font-size: 1.05rem;
@@ -1618,19 +1609,10 @@ input[type="file"] {
   border-color: var(--accent);
   background: #3c2930;
 }
-.tv-options button:focus {
-  outline: 4px solid var(--accent);
-  outline-offset: 1px;
-  background: #3b3d48;
-}
 .settings-content label .tv-select {
   display: block;
   margin: 0.5rem 0;
   width: 100%;
-}
-.live-channel:focus {
-  outline: 5px solid var(--accent);
-  background: #383b49;
 }
 .live-search {
   margin: 0.4rem 0;
@@ -1975,7 +1957,7 @@ input[type="file"] {
   outline: none;
 }
 .timeline-focus:focus {
-  border-color: var(--accent);
+  border-color: var(--remote-focus);
   background: #15161cbb;
 }
 .timeline-rail {
@@ -2003,8 +1985,8 @@ input[type="file"] {
 .timeline-focus:focus .timeline-marker {
   width: 1rem;
   height: 1rem;
-  background: var(--accent);
-  box-shadow: 0 0 0 3px #fff;
+  background: var(--remote-focus);
+  box-shadow: 0 0 0 3px var(--remote-focus-edge);
 }
 .timeline-times {
   display: flex;
@@ -2066,7 +2048,7 @@ input[type="checkbox"]:checked::after {
   transform: translateX(1.12rem);
 }
 input[type="checkbox"]:focus-visible {
-  outline: 3px solid white;
+  outline: 3px solid var(--remote-focus);
   outline-offset: 4px;
   box-shadow: 0 0 0 7px var(--accent);
 }
@@ -2221,15 +2203,6 @@ input[type="checkbox"]:focus-visible {
   scroll-margin-top: var(--catalog-header-height, 9rem);
 }
 
-/* Focus rings stay inside scroll windows rather than being clipped by them. */
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-a:focus-visible {
-  outline-offset: -5px;
-  box-shadow: inset 0 0 0 2px #fff;
-}
 .category-scroll,
 .live-categories .live-scroll {
   flex: 0 1 auto;
@@ -2329,7 +2302,7 @@ a:focus-visible {
   pointer-events: none;
 }
 .subtitle-preview:focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--remote-focus);
   outline-offset: -3px;
 }
 
@@ -2352,8 +2325,13 @@ a:focus-visible {
   margin-top: 1rem;
 }
 
+.section-live > main {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
 .live-workspace {
-  height: calc(100vh - 4rem);
+  flex: 1;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0.5rem;
@@ -2372,6 +2350,20 @@ a:focus-visible {
 .live-workspace > .live-screen {
   height: 100%;
   min-height: 0;
+}
+.live-two-stage:not(.live-mode-guide) > .live-right {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.live-two-stage:not(.live-mode-guide) .live-preview-slot {
+  min-height: 0;
+  aspect-ratio: auto;
+}
+.live-two-stage:not(.live-mode-guide) .live-program {
+  overflow: visible;
+}
+.live-two-stage:not(.live-mode-guide) .epg-day-programmes {
+  max-height: min(12vh, 6rem);
 }
 .live-screen.live-mode-guide {
   grid-template-columns: minmax(0, 1fr);

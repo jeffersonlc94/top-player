@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { shortEpg } from "../epg/short";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Media, Programme } from "../models";
 import { categoriesFor } from "../models/catalog";
 import { PosterImage } from "../components/PosterImage";
@@ -16,6 +16,7 @@ const clock = (time: number) =>
 export function LiveTV({
   items,
   playingId,
+  restoreChannel,
   onPreview,
   onFullscreen,
   onRows,
@@ -24,6 +25,7 @@ export function LiveTV({
 }: {
   items: Media[];
   playingId?: string;
+  restoreChannel?: { id: string };
   onPreview: (m: Media) => void;
   onFullscreen: () => void;
   onRows: (rows: Media[]) => void;
@@ -54,6 +56,10 @@ export function LiveTV({
     [day, setDay] = useState(""),
     [now, setNow] = useState(Date.now());
   const root = useRef<HTMLDivElement>(null);
+  const listModeButton = useRef<HTMLButtonElement>(null);
+  const guideModeButton = useRef<HTMLButtonElement>(null);
+  const categoriesButton = useRef<HTMLButtonElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const shift = useStore((s) => s.settings.epgShift);
   const highlight = useCallback(
     (media: Media | undefined, programme: Programme | undefined) =>
@@ -107,6 +113,11 @@ export function LiveTV({
       ),
     [items, categoryIndex, category],
   );
+  useLayoutEffect(() => {
+    if (!guideVisible || !restoreChannel || guideChannels.some((m) => m.id === restoreChannel.id)) return;
+    const channel = items.find((m) => m.id === restoreChannel.id);
+    if (channel) setCategory(channel.category || "Todas");
+  }, [restoreChannel]);
   const listWindow = useMemo(
     () => channels.slice(page * 30, (page + 1) * 30),
     [channels, page],
@@ -214,6 +225,10 @@ export function LiveTV({
       root.current?.querySelector<HTMLElement>(".live-channel")?.focus(),
     );
   };
+  const goToPage = (next: number) => {
+    flushSync(() => setPage(next));
+    root.current?.querySelector<HTMLElement>(".live-channel")?.focus();
+  };
   const [programmeChannel, setProgrammeChannel] = useState(selectedId);
   useEffect(() => {
     const timer = setTimeout(() => setProgrammeChannel(selectedId), 120);
@@ -268,14 +283,21 @@ export function LiveTV({
   );
   return (
     <div className="live-workspace">
-      <div className="live-mode-toolbar">
+      <div className="live-mode-toolbar" onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        e.stopPropagation();
+        (e.key === "ArrowRight" ? guideModeButton : listModeButton).current?.focus();
+      }}>
         <button
+          ref={listModeButton}
           aria-pressed={!guideVisible}
           onClick={() => setGuideVisible(false)}
         >
           Lista de Canais
         </button>
         <button
+          ref={guideModeButton}
           aria-pressed={guideVisible}
           onClick={() => setGuideVisible(true)}
         >
@@ -294,6 +316,13 @@ export function LiveTV({
                 placeholder="Pesquisar categorias…"
                 value={categoryQuery}
                 onChange={(event) => setCategoryQuery(event.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "ArrowUp" || e.nativeEvent.isComposing ||
+                      ((window as Window & { tizen?: unknown }).tizen && !e.currentTarget.readOnly)) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  listModeButton.current?.focus();
+                }}
               />
               <div className="live-scroll">
                 <button
@@ -324,9 +353,15 @@ export function LiveTV({
             </div>
           ) : (
             <div className="live-channels">
-              <div className="live-list-heading">
-                <button onClick={openCategories}>☷ Categorias</button>
+              <div className="live-list-heading" onKeyDown={(e) => {
+                if (e.key !== "ArrowUp") return;
+                e.preventDefault();
+                e.stopPropagation();
+                (e.target === searchButton.current ? guideModeButton : listModeButton).current?.focus();
+              }}>
+                <button ref={categoriesButton} onClick={openCategories}>☷ Categorias</button>
                 <button
+                  ref={searchButton}
                   aria-label="Pesquisar canais"
                   aria-expanded={searchOpen}
                   onClick={() => {
@@ -366,6 +401,7 @@ export function LiveTV({
                     <button
                       key={m.id}
                       data-media-id={m.id}
+                      data-restore-live-focus={selectedId === m.id ? "true" : undefined}
                       className={`live-channel ${playingId === m.id ? "is-playing" : ""}`}
                       onFocus={() => setSelectedId(m.id)}
                       onKeyDown={(e) => {
@@ -374,8 +410,12 @@ export function LiveTV({
                           e.preventDefault();
                           const direction = e.key === "ArrowDown" ? 1 : -1;
                           const position = page * 30 + i + direction;
-                          if (position < 0 || position >= channels.length)
+                          if (position < 0) {
+                            (root.current?.querySelector<HTMLInputElement>(".live-search input") ||
+                              categoriesButton.current)?.focus();
                             return;
+                          }
+                          if (position >= channels.length) return;
                           const nextPage = Math.floor(position / 30);
                           if (nextPage !== page)
                             flushSync(() => setPage(nextPage));
@@ -421,7 +461,7 @@ export function LiveTV({
                 })}
               </div>
               <div className="actions live-pages">
-                <button disabled={!page} onClick={() => setPage((p) => p - 1)}>
+                <button disabled={!page} onClick={() => goToPage(page - 1)}>
                   ↑ Anteriores
                 </button>
                 <span>
@@ -429,7 +469,7 @@ export function LiveTV({
                 </span>
                 <button
                   disabled={(page + 1) * 30 >= channels.length}
-                  onClick={() => setPage((p) => p + 1)}
+                  onClick={() => goToPage(page + 1)}
                 >
                   Próximos ↓
                 </button>
@@ -553,6 +593,7 @@ export function LiveTV({
           <GuideBoundary onBack={() => setGuideVisible(false)}>
             <Guide
               channels={guideChannels}
+              restoreChannel={restoreChannel}
               categories={categories}
               category={category}
               onCategory={(value) => {
