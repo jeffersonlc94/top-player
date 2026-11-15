@@ -213,7 +213,7 @@ export function App() {
         (s) =>
           s.enabled &&
           ((s.type !== "direct" &&
-            s.classificationVersion !== 2 &&
+            (s.classificationVersion ?? 0) < 2 &&
             Date.now() - (attempts.get(s.id) || 0) > 300000) ||
             (s.interval > 0 &&
               Date.now() - (s.updated || 0) > s.interval * 3600000)),

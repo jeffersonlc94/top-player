@@ -204,7 +204,15 @@ export async function loadCatalog(
   }
   for (const m of overlays.values())
     items.set(m.id, normalizeMedia(m, sources.get(m.sourceId)));
-  const result = [...items.values()];
+  const seriesWithEpisodes = new Set<string>();
+  for (const item of items.values())
+    if (item.kind === "series" && item.episode && item.seriesId)
+      seriesWithEpisodes.add(item.seriesId);
+  const result = [...items.values()].filter((item) =>
+    item.kind !== "series" || item.customized ||
+    !item.id.startsWith(item.sourceId + ":m3u:series-root:") ||
+    seriesWithEpisodes.has(item.id),
+  );
   onBatch?.(result, true);
   return result;
 }

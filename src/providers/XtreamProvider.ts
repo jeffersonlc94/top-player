@@ -1,4 +1,4 @@
-import { categoryKey, CLASSIFICATION_VERSION } from "../models/catalog";
+import { categoryKey, CLASSIFICATION_VERSION, normalizeMedia } from "../models/catalog";
 import { importReport } from "./diagnostics";
 import { timeSlice } from "../performance/tasks";
 import type { ImportOptions } from "./importing";
@@ -107,7 +107,7 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
       } catch {
         warnings.push("invalid-stream-url:" + kind);
       }
-      const item: Media = {
+      const item = normalizeMedia({
         id,
         sourceId: s.id,
         externalId,
@@ -117,7 +117,6 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
         categoryId,
         categoryKey: categoryKey(s.id, kind, categoryId || "uncategorized"),
         classification: "xtream-endpoint",
-        classificationVersion: CLASSIFICATION_VERSION,
         ...(kind === "series" ? { seriesId: id } : {}),
         image: r.stream_icon || r.cover,
         description: typeof r.plot === "string" ? r.plot : undefined,
@@ -126,7 +125,9 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
         tvgId:
           typeof r.epg_channel_id === "string" ? r.epg_channel_id : undefined,
         url,
-      };
+      }, s);
+      item.classificationVersion = CLASSIFICATION_VERSION;
+      if (item.kind === "unknown") warnings.push("conflicting-stream-type:" + kind);
       items.push(item);
       batch.push(item);
       if (batch.length >= 1000) {

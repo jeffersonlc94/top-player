@@ -23,6 +23,33 @@ beforeEach(async () => {
   await db.sources.clear();
 });
 afterEach(() => vi.unstubAllGlobals());
+it("separa VOD genérico, rotas de CDN e sinais de tipo contraditórios", () => {
+  expect(identifyContent("História S01E02", "Netflix", "https://media.example/file.mkv", { "stream-type": "vod" }).kind).toBe("series");
+  expect(identifyContent("História S01E02", "Filmes", "https://media.example/movie/u/p/1.mp4").kind).toBe("unknown");
+  expect(identifyContent("Longa", "Séries", "https://media.example/series/asset.mp4", { "stream-type": "movie" }).kind).toBe("movie");
+  expect(identifyContent("Longa", "Filmes", "https://media.example/series/u/p/1.mp4", { "stream-type": "movie" }).kind).toBe("unknown");
+});
+it("reavalia do cache um filme Xtream apontando para rota de série", async () => {
+  const xtream = { ...source, type: "xtream" as const };
+  await db.sources.put(xtream);
+  await replaceCatalog(xtream.id, [{
+    id: xtream.id + ":movie:17",
+    externalId: "17",
+    sourceId: xtream.id,
+    kind: "movie",
+    title: "Título conflitante",
+    category: "Filmes",
+    classificationVersion: 2,
+    url: "https://media.example/series/u/p/17.mkv",
+    favorite: true,
+    added: 0,
+  }]);
+  expect(await loadCatalog()).toEqual([expect.objectContaining({
+    kind: "unknown",
+    favorite: true,
+    classification: "conflicting-xtream-route",
+  })]);
+});
 it("M3U combina caminhos, atributos, episódios e formato sem usar o tipo global da fonte", async () => {
   const text =
     "#EXTM3U\n" +

@@ -1,5 +1,15 @@
 import type { Kind, Media, Source } from "./index";
-export const CLASSIFICATION_VERSION = 2;
+export const CLASSIFICATION_VERSION = 3;
+function routeKind(path: string) {
+  return path.match(/\/(live|movie|series)\/[^/]+\/[^/]+\/[^/]+$/)?.[1] as
+    "live" | "movie" | "series" | undefined;
+}
+export function streamRouteKind(url?: string): "live" | "movie" | "series" | undefined {
+  if (!url) return;
+  try {
+    return routeKind(new URL(url).pathname.toLowerCase());
+  } catch {}
+}
 export function categoryKey(sourceId: string, kind: Kind, id: string) {
   return JSON.stringify([sourceId, kind, id]);
 }
@@ -10,7 +20,7 @@ export function liveCategory(category: string) {
 }
 export function episodeNumbers(title: string) {
   const match = title.match(
-    /^(.*?)\s+(?:S(\d+)\s*E(?:P)?(\d+)|T(\d+)\s*E(?:P)?(\d+)|(\d{1,2})x(\d{1,3}))/i,
+    /^(.*?)\s+(?:S(\d+)\s*E(?:P)?(\d+)|T(\d+)\s*E(?:P)?(\d+)|(\d{1,2})x(\d{1,3}))(?![a-z\d])/i,
   );
   if (!match) return;
   return {
@@ -33,9 +43,7 @@ export function identifyContent(
     query = u.searchParams;
   } catch {}
   const result = (kind: Kind, reason: string) => ({ kind, reason });
-  const pathType = (path.match(/^\/(live|movie|series)\//) ||
-    path.match(/\/(live|movie|series)\/[^/]+\/[^/]+\/[^/]+$/))?.[1];
-  if (pathType) return result(pathType as Kind, "path");
+  const pathType = routeKind(path);
   const type = (
     meta["stream-type"] ||
     meta["content-type"] ||
@@ -53,24 +61,29 @@ export function identifyContent(
     tv: "live",
     movie: "movie",
     film: "movie",
-    vod: "movie",
     series: "series",
     episode: "series",
     tvshow: "series",
   };
-  if (explicit[type]) return result(explicit[type], "metadata");
+  const declared = explicit[type];
+  const episodeEvidence = !!(
+    meta["series-id"] || meta["series-name"] || meta["tvg-series"] ||
+    episodeNumbers(title) || (meta["season-number"] && meta["episode-number"])
+  );
+  if (pathType && declared && pathType !== declared)
+    return result("unknown", "conflicting-route-and-type");
+  if ((pathType === "movie" || declared === "movie") && episodeEvidence)
+    return result("unknown", "movie-with-episode-evidence");
+  if (pathType) return result(pathType, "path");
+  if (declared) return result(declared, "metadata");
+  if (/^\/live\/[^/]+\.(?:ts|m3u8|mpd)$/.test(path))
+    return result("live", "path");
   // Older Xtream live URLs omit /live/ but retain the authenticated numeric TS/HLS route.
   const legacyLive = /^\/[^/]+\/[^/]+\/\d+(?:\.(?:ts|m3u8))?$/.test(path);
   if (legacyLive) return result("live", "legacy-live-path");
   // An explicit continuous channel group takes precedence over episode-like programme titles.
   if (liveCategory(category)) return result("live", "continuous-channel");
-  const seriesMeta =
-    meta["series-id"] || meta["series-name"] || meta["tvg-series"];
-  if (
-    seriesMeta ||
-    episodeNumbers(title) ||
-    (meta["season-number"] && meta["episode-number"])
-  )
+  if (episodeEvidence)
     return result("series", "episode-metadata");
   const finiteFile = /\.(mp4|mkv|avi|mov|m4v|webm)$/i.test(path);
   const movieGroup = /^(?:filmes?|movies?|vod)(?:\b|\s*[:|/\-])/i.test(
@@ -120,10 +133,21 @@ export function classify(
 }
 export function normalizeMedia(item: Media, source?: Source): Media {
   if (
-    item.classificationVersion === CLASSIFICATION_VERSION ||
-    source?.type === "xtream"
+    item.classificationVersion === CLASSIFICATION_VERSION || item.customized
   )
     return item;
+  if (source?.type === "xtream") {
+    const route = streamRouteKind(item.url);
+    if (route && item.kind !== "unknown" && route !== item.kind)
+      return {
+        ...item,
+        kind: "unknown",
+        classification: "conflicting-xtream-route",
+        classificationVersion: CLASSIFICATION_VERSION,
+        categoryKey: categoryKey(item.sourceId, "unknown", item.categoryId || item.category),
+      };
+    return item;
+  }
   if (source?.type !== "m3u" && !liveCategory(item.category)) return item;
   if (!item.url)
     return liveCategory(item.category)
@@ -142,7 +166,7 @@ export function normalizeMedia(item: Media, source?: Source): Media {
     item.title,
     item.category,
     item.url,
-    item.classificationMeta,
+    { "tvg-id": item.tvgId || "", ...item.classificationMeta },
   );
   const parsed =
     identified.kind === "series" ? episodeNumbers(item.title) : undefined;

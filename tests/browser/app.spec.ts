@@ -162,6 +162,36 @@ test("cores e estilo de legenda persistem sem seletor nativo na TV", async ({
   });
 });
 
+test("paleta aplica cores pelo controle na aparência e nas legendas", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "⚙ Configurações", exact: true }).click();
+  for (const [tab, label, position] of [
+    ["Aparência", "Cor principal", 0],
+    ["Legendas", "Cor da legenda", 0],
+    ["Legendas", "Fundo da legenda", 1],
+  ] as const) {
+    await page.getByRole("button", { name: tab, exact: true }).click();
+    const opener = page.getByRole("button", { name: "Abrir paleta de cores" }).nth(position);
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: `Paleta de cores · ${label}` });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    const swatch = dialog.locator(".color-palette-grid button:focus");
+    const chosen = await swatch.getAttribute("value");
+    expect(chosen).toMatch(/^#[0-9a-f]{6}$/);
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByLabel("Cor escolhida")).toHaveText(chosen!);
+    await dialog.locator(".color-palette-grid button").last().focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(dialog.getByRole("button", { name: "Aplicar cor", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+    await expect(page.getByRole("button", { name: `Editar ${label.toLowerCase()}: ${chosen}` })).toBeVisible();
+  }
+});
+
 test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   page,
 }) => {

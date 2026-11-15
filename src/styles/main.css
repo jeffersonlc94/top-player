@@ -799,6 +799,45 @@ label.field {
   font-family: monospace;
   text-align: left;
 }
+.color-palette-dialog {
+  width: min(35rem, 90vw);
+  color: #f5f5f7;
+  padding: 1rem;
+}
+.color-palette-dialog::backdrop {
+  background: #000b;
+}
+.color-palette-dialog h2 {
+  margin: 0 0 0.7rem;
+}
+.color-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0.18rem;
+  margin-bottom: 0.75rem;
+}
+.color-palette-grid button {
+  min-height: 0;
+  height: clamp(24px, 5vh, 2.2rem);
+  padding: 0;
+  border: 1px solid #797b85;
+  border-radius: 4px;
+}
+.color-palette-grid button[aria-pressed="true"] {
+  border: 3px solid white;
+}
+.color-palette-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: monospace;
+}
+.color-palette-preview span {
+  width: 1.3rem;
+  height: 1.3rem;
+  border: 1px solid white;
+  border-radius: 4px;
+}
 .buffer-field {
   display: flex;
   justify-content: space-between;
