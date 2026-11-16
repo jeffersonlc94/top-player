@@ -331,7 +331,7 @@ export function Catalog({
   }, [artworkSignature, prefetch]);
   useEffect(() => {
     const header = root.current?.querySelector<HTMLElement>(".catalog-header");
-    if (!header) return;
+    if (!header || header.closest(".fixed-catalog-layout")) return;
     const previous = document.documentElement.style.scrollPaddingTop;
     const measure = () => {
       const height = header.getBoundingClientRect().height + 20;
@@ -492,23 +492,25 @@ export function Catalog({
             </label>
           )}
         </div>
-        {rows.length ? (
-          <div className="cards" data-continuous={continuous ? "" : undefined}>
-            {cards.map((m) => (
+        <div className="catalog-results">
+          {rows.length ? (
+            <div className="cards" data-continuous={continuous ? "" : undefined}>
+              {cards.map((m) => (
                 <MediaCard key={m.id} item={m} onSelect={onSelect} />
               ))}
-          </div>
-        ) : (
-          <div className="empty">
-            <h2>{catalogLoading ? "Carregando títulos…" : "Nenhum título nesta seleção"}</h2>
-            {!catalogLoading && (
-              <p>Altere a categoria, a pesquisa ou atualize suas fontes.</p>
-            )}
-          </div>
-        )}
-        {continuous && visibleCount < rows.length && (
-          <div ref={loadMore} aria-hidden="true" />
-        )}
+            </div>
+          ) : (
+            <div className="empty">
+              <h2>{catalogLoading ? "Carregando títulos…" : "Nenhum título nesta seleção"}</h2>
+              {!catalogLoading && (
+                <p>Altere a categoria, a pesquisa ou atualize suas fontes.</p>
+              )}
+            </div>
+          )}
+          {continuous && visibleCount < rows.length && (
+            <div ref={loadMore} aria-hidden="true" />
+          )}
+        </div>
         {!continuous && rows.length > 36 && (
           <div className="actions pagination">
             <button

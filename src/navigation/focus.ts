@@ -50,7 +50,7 @@ function neighboringCard(active: HTMLElement, direction: string) {
   const last = grid.lastElementChild;
   if (index - column + columns < grid.children.length && last instanceof HTMLButtonElement)
     return last;
-  const pagination = grid.nextElementSibling;
+  const pagination = grid.parentElement?.nextElementSibling;
   if (!pagination?.matches(".pagination")) return active;
   const origin = active.getBoundingClientRect();
   const center = origin.left + origin.width / 2;
@@ -104,7 +104,7 @@ export function installRemote(back: () => void) {
     focusFrame = requestAnimationFrame(() => {
       if (!el.isConnected) return;
       el.scrollIntoView({ block: "nearest", inline: "nearest" });
-      if (!el.matches(".catalog-screen .card")) return;
+      if (!el.matches(".catalog-screen .card") || el.closest(".fixed-catalog-layout")) return;
       const header = el.closest(".catalog-screen")?.querySelector(".catalog-header");
       if (!header) return;
       const overlap = header.getBoundingClientRect().bottom + 12 -

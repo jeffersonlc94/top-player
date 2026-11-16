@@ -430,7 +430,8 @@ export function App() {
           </small>
         </div>
       </aside>
-      <main className={section === "Início" ? "home-main" : undefined}>
+      <main className={section === "Início" ? "home-main" :
+        section === "Filmes" || section === "Séries" ? "fixed-catalog-layout" : undefined}>
         <div className="topline">
           <span>
             {section === "Início"

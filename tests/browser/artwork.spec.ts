@@ -308,10 +308,25 @@ for (const [kind, label] of [["movie", "▣ Filmes"], ["series", "▤ Séries"]]
       await useStore.getState().load();
     }, kind);
     await page.getByRole("button", { name: label, exact: true }).click();
+    const layoutPositions = () => page.locator(".topline, .catalog-header, .catalog-categories, .pagination").evaluateAll(
+      (elements) => elements.map((element) => element.getBoundingClientRect().top),
+    );
+    const next = page.getByRole("button", { name: "Próxima →", exact: true });
+    await expect(next).toBeInViewport({ ratio: 1 });
+    const initialPositions = await layoutPositions();
     await page.locator(".card").last().focus();
     await page.keyboard.press("ArrowDown");
-    const next = page.getByRole("button", { name: "Próxima →", exact: true });
     await expect(next).toBeFocused();
+    await expect.poll(() => page.locator(".catalog-results").evaluate((results) => results.scrollTop)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await layoutPositions()).toEqual(initialPositions);
+    await expect(page.locator(".topline")).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".catalog-header")).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => page.evaluate(() => {
+      const topline = document.querySelector(".topline")!.getBoundingClientRect();
+      const catalogHeader = document.querySelector(".catalog-header")!.getBoundingClientRect();
+      return catalogHeader.top - topline.bottom;
+    })).toBeGreaterThanOrEqual(-1);
     await page.keyboard.press("ArrowDown");
     await expect(next).toBeFocused();
     await page.keyboard.press("Enter");
