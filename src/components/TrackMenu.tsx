@@ -46,15 +46,24 @@ export function TrackMenu({
         } else if (e.key.startsWith("Arrow")) {
           e.preventDefault();
           e.stopPropagation();
-          const buttons = [
+          const active = document.activeElement as HTMLButtonElement;
+          const tabs = [...e.currentTarget.querySelectorAll<HTMLButtonElement>(".track-tabs button")];
+          const tabIndex = tabs.indexOf(active);
+          const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight";
+          const buttons = horizontal ? tabs : [
             ...e.currentTarget.querySelectorAll<HTMLButtonElement>(
-              "button:not(:disabled)",
+              "header button, .track-options button:not(:disabled), .track-sync-toggle:not(:disabled)",
             ),
-          ].filter((b) => b.getClientRects().length);
-          let i = buttons.indexOf(document.activeElement as HTMLButtonElement);
-          if (e.key === "ArrowDown" || e.key === "ArrowRight") i++;
-          else i--;
-          const next = buttons[Math.max(0, Math.min(buttons.length - 1, i))];
+          ].filter((button) => button.getClientRects().length);
+          if (horizontal && tabIndex < 0) return;
+          if (!horizontal) {
+            const activeTab = tabs.find((button) => button.getAttribute("aria-pressed") === "true");
+            const tabStop = tabs[tabIndex] || activeTab || tabs[0];
+            if (tabStop) buttons.splice(1, 0, tabStop);
+          }
+          const index = buttons.indexOf(active);
+          const offset = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+          const next = buttons[Math.max(0, Math.min(buttons.length - 1, index + offset))];
           next?.focus();
           next?.scrollIntoView({ block: "nearest" });
         }

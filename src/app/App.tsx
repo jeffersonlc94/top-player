@@ -319,6 +319,7 @@ export function App() {
     setPlaying({ item: m, startAt });
   };
   const channel = (delta: number) => {
+    if (playing?.item.kind !== "live") return;
     const rows = liveRows.current.length ? liveRows.current : live;
     const idx = rows.findIndex((m) => m.id === playing?.item.id);
     if (rows.length) {

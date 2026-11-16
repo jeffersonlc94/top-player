@@ -431,10 +431,23 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   await expect
     .poll(() => page.evaluate(() => (window as any).playerProbe.seeks))
     .toEqual([45000]);
+  await page.evaluate(() => {
+    for (const [key, keyCode] of [["ChannelUp", 427], ["ChannelDown", 428]] as const)
+      document.dispatchEvent(new KeyboardEvent("keydown", { key, keyCode, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator(".player-fullscreen h1")).toHaveText("Filme de teste");
   await page.getByRole("button", { name: "⚙ Áudio e legendas" }).click();
   await expect(
     page.getByRole("button", { name: "Português (Brasil)", exact: true }),
   ).toBeVisible();
+  const audioTab = page.getByRole("button", { name: "Áudio", exact: true });
+  await expect(audioTab).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Português (Brasil)", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(audioTab).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "Legendas", exact: true })).toBeFocused();
   await page
     .getByRole("button", { name: "Português (Portugal)", exact: true })
     .click();

@@ -469,8 +469,13 @@ export function Player({
             setStatus("Pausado");
           }
         }
-        if (e.keyCode === 427) callbacks.current.onChannel(1);
-        if (e.keyCode === 428) callbacks.current.onChannel(-1);
+        const channelUp = e.keyCode === 427 || e.key === "ChannelUp";
+        const channelDown = e.keyCode === 428 || e.key === "ChannelDown";
+        if (channelUp || channelDown) {
+          e.preventDefault();
+          if (item.kind === "live") callbacks.current.onChannel(channelUp ? 1 : -1);
+          return;
+        }
         if (e.keyCode === 417)
           void Promise.resolve(
             adapter.current?.seek((adapter.current?.position() || 0) + 30000),
