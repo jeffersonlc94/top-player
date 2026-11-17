@@ -72,8 +72,15 @@ test("teclado virtual por OK e restauração por Voltar", async ({ page }) => {
   await page.getByRole("button", { name: "Apagar", exact: true }).click();
   await expect(page.locator(".keyboard-value")).toHaveText("a");
   await page.getByRole("button", { name: "b", exact: true }).click();
+  const keypad = page.getByRole("group", { name: "Teclado numérico" });
+  await expect(keypad.getByRole("button")).toHaveText(Array.from("7894561230"));
+  await page.getByRole("button", { name: "h", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(keypad.getByRole("button", { name: "7", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".keyboard-value")).toHaveText("ab7");
   await page.keyboard.press("Escape");
-  await expect(input).toHaveValue("ab");
+  await expect(input).toHaveValue("ab7");
   await expect(input).toBeFocused();
 });
 

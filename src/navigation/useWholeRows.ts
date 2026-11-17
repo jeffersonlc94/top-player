@@ -10,6 +10,9 @@ export function useWholeRows(
       ".category-scroll,.live-categories .live-scroll",
     );
     if (!lists?.length) return;
+    const catalogViewport = root.current?.closest(
+      ".fixed-catalog-layout > .catalog-screen",
+    );
     let frame = 0;
     const measure = () => {
       for (const list of lists) {
@@ -34,7 +37,9 @@ export function useWholeRows(
         const maximum = parseFloat(getComputedStyle(parent).maxHeight);
         // A sticky aside has intrinsic height: measuring its newly shortened
         // bottom would repeatedly remove another row on each resize callback.
-        const bottom = Number.isFinite(maximum)
+        const bottom = catalogViewport
+          ? catalogViewport.getBoundingClientRect().bottom
+          : Number.isFinite(maximum)
           ? Math.min(window.innerHeight - 16, parentRect.top + maximum)
           : parentRect.bottom;
         const available =
@@ -55,6 +60,7 @@ export function useWholeRows(
     };
     const observer = new ResizeObserver(schedule);
     lists.forEach((list) => observer.observe(list.parentElement!));
+    if (catalogViewport) observer.observe(catalogViewport);
     schedule();
     return () => {
       cancelAnimationFrame(frame);

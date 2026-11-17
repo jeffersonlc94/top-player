@@ -394,6 +394,13 @@ export function App() {
       </div>
     );
   }
+  const compactCatalog = section === "Filmes" || section === "Séries";
+  const brand = (
+    <>
+      <span>TOP PLAYER <b>TV</b></span>
+      {settings.showClock && <HeaderClock format={settings.clockFormat} />}
+    </>
+  );
   return (
     <PausePosterLoading.Provider value={!!playing && presentation === "fullscreen"}>
     <div
@@ -431,18 +438,17 @@ export function App() {
         </div>
       </aside>
       <main className={section === "Início" ? "home-main" :
-        section === "Filmes" || section === "Séries" ? "fixed-catalog-layout" : undefined}>
-        <div className="topline">
+        compactCatalog ? "fixed-catalog-layout" : undefined}>
+        {!compactCatalog && <div className="topline">
           <span>
             {section === "Início"
               ? "BEM-VINDO AO SEU ESPAÇO"
               : section.toUpperCase()}
           </span>
           <div className="topline-brand">
-            <span>TOP PLAYER <b>TV</b></span>
-            {settings.showClock && <HeaderClock format={settings.clockFormat} />}
+            {brand}
           </div>
-        </div>
+        </div>}
         {section === "Início" && (
           <>
             <div className="home-shortcuts">
@@ -521,6 +527,7 @@ export function App() {
           <Catalog
             key="movies"
             title="Filmes"
+            brand={brand}
             items={movies}
             prefetch={!playing && !detail && !busy}
             onSelect={select}
@@ -530,6 +537,7 @@ export function App() {
           <Catalog
             key="series"
             title="Séries"
+            brand={brand}
             items={series}
             sharedPosters={sharedPosters}
             prefetch={!playing && !detail && !busy}

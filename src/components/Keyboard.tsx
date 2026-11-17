@@ -16,7 +16,7 @@ export function Keyboard() {
   }, [value]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (target && (e.key === "Escape" || e.keyCode === 10009)) {
+      if (target && (e.key === "Escape" || e.key === "BrowserBack" || e.key === "GoBack" || e.keyCode === 10009)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         target.focus();
@@ -30,12 +30,16 @@ export function Keyboard() {
             ["text", "url", "password", "search", "email", "tel", "number"].includes(e.target.type)))
       )
         return;
+      if (e.target.hasAttribute("data-edit-on-focus")) return;
       e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat) return;
       setValue(e.target.value);
       setTarget(e.target);
     };
-    document.addEventListener("keydown", handler, true);
-    return () => document.removeEventListener("keydown", handler, true);
+    // Handle OK before the document remote handler can activate the native IME.
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
   }, [target]);
   if (!target) return null;
   const write = (value: string) => {
@@ -62,14 +66,23 @@ export function Keyboard() {
             : value || "Digite com as setas e OK"}
         </div>
         <div className="keyboard">
-          {(upper ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ" : "abcdefghijklmnopqrstuvwxyz")
-            .concat("0123456789:/._-?=&@%+#")
-            .split("")
-            .map((c) => (
-              <button key={c} onClick={() => write(target.value + c)}>
-                {c}
+          <div className="keyboard-characters">
+            {(upper ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ" : "abcdefghijklmnopqrstuvwxyz")
+              .concat(":/._-?=&@%+#")
+              .split("")
+              .map((c) => (
+                <button key={c} onClick={() => write(target.value + c)}>
+                  {c}
+                </button>
+              ))}
+          </div>
+          <div className="keyboard-numbers" role="group" aria-label="Teclado numérico">
+            {Array.from("7894561230", (digit) => (
+              <button key={digit} onClick={() => write(target.value + digit)}>
+                {digit}
               </button>
             ))}
+          </div>
         </div>
         <div className="actions">
           <button onClick={() => setUpper(!upper)}>Maiúsculas</button>

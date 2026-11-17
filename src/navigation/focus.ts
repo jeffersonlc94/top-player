@@ -38,6 +38,10 @@ function neighboringCard(active: HTMLElement, direction: string) {
   if (!active.matches(".card") || !grid?.matches(".catalog-screen .cards")) return;
   const columns = getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
   const index = Array.prototype.indexOf.call(grid.children, active);
+  if (direction === "ArrowUp" && index < columns) {
+    const catalog = grid.closest(".fixed-catalog-layout .catalog-screen");
+    return catalog?.querySelector<HTMLElement>("#catalog-sort");
+  }
   const column = index % columns;
   const offset = direction === "ArrowDown" ? columns :
     direction === "ArrowUp" ? -columns :
@@ -50,7 +54,7 @@ function neighboringCard(active: HTMLElement, direction: string) {
   const last = grid.lastElementChild;
   if (index - column + columns < grid.children.length && last instanceof HTMLButtonElement)
     return last;
-  const pagination = grid.parentElement?.nextElementSibling;
+  const pagination = grid.nextElementSibling;
   if (!pagination?.matches(".pagination")) return active;
   const origin = active.getBoundingClientRect();
   const center = origin.left + origin.width / 2;
@@ -161,9 +165,9 @@ export function installRemote(back: () => void) {
       }
       return;
     }
-    if (e.key === "Escape" || e.keyCode === 10009) {
+    if (e.key === "Escape" || e.key === "BrowserBack" || e.key === "GoBack" || e.keyCode === 10009) {
       e.preventDefault();
-      back();
+      if (!e.repeat) back();
       return;
     }
     if (e.defaultPrevented || e.isComposing || !e.key.startsWith("Arrow")) return;

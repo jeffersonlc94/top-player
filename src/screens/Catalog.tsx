@@ -4,7 +4,7 @@ import { findSeriesArtwork } from "../services/catalogArtwork";
 import { isTizenTv } from "../performance/tasks";
 import { TVSelect } from "../components/TVSelect";
 import { useStore } from "../app/store";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Kind, Media } from "../models";
 import { MediaCard } from "../components/MediaCard";
 const titleOrder = new Intl.Collator("pt-BR");
@@ -15,6 +15,7 @@ export function Catalog({
   sharedPosters,
   onSelect,
   searchable = false,
+  brand,
 }: {
   title: string;
   items: Media[];
@@ -22,6 +23,7 @@ export function Catalog({
   sharedPosters?: ReadonlySet<string>;
   onSelect: (m: Media) => void;
   searchable?: boolean;
+  brand?: ReactNode;
 }) {
   const saved = useMemo(() => {
     try {
@@ -46,6 +48,7 @@ export function Catalog({
       title === "Pesquisar" || !!saved.query,
     );
   const root = useRef<HTMLDivElement>(null),
+    searchTrigger = useRef<HTMLButtonElement>(null),
     lastCard = useRef<string>(saved.selected || ""),
     lastQuery = useRef(query);
   useEffect(() => {
@@ -101,16 +104,25 @@ export function Catalog({
         ?.focus(),
     );
   };
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setQuery("");
+    setSearch("");
+    searchTrigger.current?.focus();
+  };
   useEffect(() => {
     const back = (e: Event) => {
-      if (!expanded) {
+      if (searchOpen) {
+        e.preventDefault();
+        closeSearch();
+      } else if (!expanded) {
         e.preventDefault();
         openCategories();
       }
     };
     document.addEventListener("top-player:back", back);
     return () => document.removeEventListener("top-player:back", back);
-  }, [expanded]);
+  }, [expanded, searchOpen]);
   useEffect(() => {
     requestAnimationFrame(() => {
       if (expanded)
@@ -198,9 +210,14 @@ export function Catalog({
   };
   const searchButton = (
     <button
+      ref={searchTrigger}
       aria-expanded={searchOpen}
       onClick={() => {
-        setSearchOpen((open) => !open);
+        if (searchOpen) {
+          closeSearch();
+          return;
+        }
+        setSearchOpen(true);
         requestAnimationFrame(() =>
           root.current
             ?.querySelector<HTMLInputElement>(".compact-search input")
@@ -215,6 +232,12 @@ export function Catalog({
     page,
     Math.max(0, Math.ceil(rows.length / 36) - 1),
   );
+  const changePage = (nextPage: number) => {
+    setPage(nextPage);
+    requestAnimationFrame(() =>
+      root.current?.querySelector<HTMLElement>(".card")?.focus(),
+    );
+  };
   const continuous = !showCategoriesButton && !isTizenTv();
   const [visibleCount, setVisibleCount] = useState(36);
   const loadMore = useRef<HTMLDivElement>(null);
@@ -378,6 +401,7 @@ export function Catalog({
         }
       }}
     >
+      {brand && <div className="topline catalog-brand">{brand}</div>}
       {expanded && (
         <aside className={continuous ? "catalog-categories catalog-sidebar-full surface" : "catalog-categories surface"}>
           {showCategoriesButton ? <h2>Categorias</h2> : searchButton}
@@ -436,7 +460,7 @@ export function Catalog({
               <button onClick={openCategories}>☷ Categorias</button>
             )}
             <div>
-              <span className="eyebrow">{title.toUpperCase()}</span>
+              {!brand && <span className="eyebrow">{title.toUpperCase()}</span>}
               <h1>
                 {category === "Todas"
                   ? mode === "continue"
@@ -468,6 +492,7 @@ export function Catalog({
                 </TVSelect>
               )}
               <TVSelect
+                id="catalog-sort"
                 aria-label="Ordenação"
                 value={sort}
                 onChange={(e) => {
@@ -510,34 +535,29 @@ export function Catalog({
           {continuous && visibleCount < rows.length && (
             <div ref={loadMore} aria-hidden="true" />
           )}
+          {!continuous && rows.length > 36 && (
+            <div className="actions pagination">
+              <button
+                disabled={!effectivePage}
+                onClick={() => changePage(effectivePage - 1)}
+              >
+                ← Anterior
+              </button>
+              <span>
+                Página {effectivePage + 1} de {Math.ceil(rows.length / 36)}
+              </span>
+              <button
+                disabled={(effectivePage + 1) * 36 >= rows.length}
+                onClick={() => changePage(effectivePage + 1)}
+              >
+                Próxima →
+              </button>
+            </div>
+          )}
+          <p className="remote-hint">
+            ← Categorias · OK Detalhes · Voltar Retornar
+          </p>
         </div>
-        {!continuous && rows.length > 36 && (
-          <div className="actions pagination">
-            <button
-              disabled={!effectivePage}
-              onClick={() => setPage(effectivePage - 1)}
-            >
-              ← Anterior
-            </button>
-            <span>
-              Página {effectivePage + 1} de {Math.ceil(rows.length / 36)}
-            </span>
-            <button
-              disabled={(effectivePage + 1) * 36 >= rows.length}
-              onClick={() => {
-                setPage(effectivePage + 1);
-                requestAnimationFrame(() =>
-                  root.current?.querySelector<HTMLElement>(".card")?.focus(),
-                );
-              }}
-            >
-              Próxima →
-            </button>
-          </div>
-        )}
-        <p className="remote-hint">
-          ← Categorias · OK Detalhes · Voltar Retornar
-        </p>
       </div>
     </div>
   );

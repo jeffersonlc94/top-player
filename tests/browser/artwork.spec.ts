@@ -303,30 +303,46 @@ for (const [kind, label] of [["movie", "▣ Filmes"], ["series", "▤ Séries"]]
         url: "https://media.example/video.mp4", interval: 0, enabled: true, updated: Date.now() });
       await db.media.bulkPut(Array.from({ length: 37 }, (_, i) => ({
         id: "page:" + i, sourceId: "pagination", kind, externalId: String(i),
-        title: "Título " + i, category: "Teste", added: 100 - i,
+        title: "Título " + i, category: "Categoria " + String(i).padStart(2, "0"), added: 100 - i,
       })));
       await useStore.getState().load();
     }, kind);
     await page.getByRole("button", { name: label, exact: true }).click();
-    const layoutPositions = () => page.locator(".topline, .catalog-header, .catalog-categories, .pagination").evaluateAll(
+    const brand = page.locator(".catalog-brand");
+    await expect(brand).toContainText("TOP PLAYER");
+    await expect(page.locator(".catalog-toolbar .eyebrow")).toHaveCount(0);
+    await expect(page.locator(".card").first().locator(".badge")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Continuar assistindo", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Categoria 00 1", exact: true })).toBeInViewport({ ratio: 1 });
+    const layoutPositions = () => page.locator(".topline, .catalog-header, .catalog-categories").evaluateAll(
       (elements) => elements.map((element) => element.getBoundingClientRect().top),
     );
     const next = page.getByRole("button", { name: "Próxima →", exact: true });
-    await expect(next).toBeInViewport({ ratio: 1 });
+    await expect(next).not.toBeInViewport();
+    await expect(page.locator(".card").nth(5)).toBeInViewport({ ratio: 0.6 });
+    const firstCard = page.locator(".card").first();
+    await page.locator(".card").nth(5).focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(firstCard).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByRole("combobox", { name: "Ordenação" })).toBeFocused();
     const initialPositions = await layoutPositions();
     await page.locator(".card").last().focus();
     await page.keyboard.press("ArrowDown");
     await expect(next).toBeFocused();
+    await expect(next).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".card").nth(30)).toBeInViewport({ ratio: 0.25 });
     await expect.poll(() => page.locator(".catalog-results").evaluate((results) => results.scrollTop)).toBeGreaterThan(0);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     expect(await layoutPositions()).toEqual(initialPositions);
+    expect(await page.locator(".category-scroll").evaluate((list) => list.scrollTop)).toBe(0);
     await expect(page.locator(".topline")).toBeInViewport({ ratio: 1 });
     await expect(page.locator(".catalog-header")).toBeInViewport({ ratio: 1 });
     await expect.poll(() => page.evaluate(() => {
       const topline = document.querySelector(".topline")!.getBoundingClientRect();
       const catalogHeader = document.querySelector(".catalog-header")!.getBoundingClientRect();
-      return catalogHeader.top - topline.bottom;
-    })).toBeGreaterThanOrEqual(-1);
+      return catalogHeader.left - topline.right;
+    })).toBeGreaterThanOrEqual(0);
     await page.keyboard.press("ArrowDown");
     await expect(next).toBeFocused();
     await page.keyboard.press("Enter");
@@ -337,5 +353,40 @@ for (const [kind, label] of [["movie", "▣ Filmes"], ["series", "▤ Séries"]]
     await expect(previous).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(previous).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Página 1 de 2")).toBeVisible();
+    await expect(page.locator(".card").first()).toBeFocused();
+    const category = page.getByRole("button", { name: "Categoria 00 1", exact: true });
+    await category.click();
+    const searchButton = page.locator(".catalog-categories").getByRole("button", { name: "⌕ Pesquisar", exact: true });
+    await searchButton.click();
+    const search = page.getByRole("textbox", { name: "Pesquisar títulos" });
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Enter");
+    const keyboard = page.locator(".keyboard-layer");
+    await expect(keyboard).toBeVisible();
+    await expect(search).toHaveJSProperty("readOnly", true);
+    await keyboard.getByRole("button", { name: "a", exact: true }).click();
+    await page.evaluate(() => {
+      for (const repeat of [false, true]) {
+        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", {
+          keyCode: 10009, bubbles: true, cancelable: true, repeat,
+        }));
+      }
+    });
+    await expect(keyboard).toBeHidden();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("a");
+    await expect(category).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".card")).toHaveCount(0);
+    await page.evaluate(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", {
+        keyCode: 10009, bubbles: true, cancelable: true,
+      }));
+    });
+    await expect(search).toBeHidden();
+    await expect(searchButton).toBeFocused();
+    await expect(category).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".card").first()).toBeVisible();
   });
 }
