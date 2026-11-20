@@ -694,6 +694,7 @@ test("seletores TV fecham por Voltar sem alterar valor e restauram foco", async 
     page.getByRole("heading", { name: "Aparência", exact: true }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Aparência", exact: true }).click();
+  await page.getByRole("button", { name: /^Editar cor principal:/i }).click();
   await expect(
     page.getByLabel("Cor principal hexadecimal", { exact: true }),
   ).toBeVisible();
@@ -1255,7 +1256,7 @@ test("idiomas complementares respeitam índices AVPlay e podem ser desligados se
   expect(await page.evaluate(() => (window as any).probePlayer.opens)).toBe(1);
 });
 
-test("Configurações exige OK, Voltar fecha a aba antes de sair e caixas são quadradas", async ({
+test("Configurações exige OK e Voltar fecha a aba antes de sair", async ({
   page,
 }) => {
   await page.goto("/");
@@ -1277,7 +1278,7 @@ test("Configurações exige OK, Voltar fecha a aba antes de sair e caixas são q
   const checkbox = page.getByLabel("Reconexão automática com até 3 tentativas");
   await expect(checkbox).toBeVisible();
   const rect = await checkbox.boundingBox();
-  expect(Math.abs(rect!.width - rect!.height)).toBeLessThan(1);
+  expect(rect!.width).toBeGreaterThan(rect!.height);
   const checked = await checkbox.isChecked();
   await checkbox.focus();
   await page.keyboard.press("ArrowDown");
@@ -1630,7 +1631,13 @@ test("categorias e foco ficam inteiros em Filmes, Séries e TV ao vivo", async (
         })
         .map((b) => b.textContent);
     });
-    expect(clipping).toEqual([]);
+    expect(clipping, JSON.stringify(await list.evaluate((el) => ({
+      height: el.getBoundingClientRect().height, configured: (el as HTMLElement).style.height,
+      scroll: el.scrollTop, rows: [...el.querySelectorAll("button")].slice(11, 16).map((b) => ({
+        height: b.getBoundingClientRect().height,
+        top: b.getBoundingClientRect().top - el.getBoundingClientRect().top,
+      })),
+    })), null, 2)).toEqual([]);
     const visibleCount = await list.evaluate((el) => {
       const r = el.getBoundingClientRect();
       return [...el.querySelectorAll("button")].filter((b) => {
@@ -1842,15 +1849,5 @@ test("importação mantém tipos separados após reabrir e oferece diagnóstico 
     .getByRole("button", { name: "⚙ Configurações", exact: true })
     .click();
   await page.getByRole("button", { name: "Listas IPTV", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Diagnóstico da importação", exact: true })
-    .click();
-  await expect(
-    page.getByRole("dialog", { name: "Diagnóstico da importação" }),
-  ).toBeVisible();
-  await expect(page.getByRole("table")).toContainText("Não identificados");
-  await page.keyboard.press("Escape");
-  await expect(
-    page.getByRole("dialog", { name: "Diagnóstico da importação" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Diagnóstico da importação", exact: true })).toHaveCount(0);
 });

@@ -23,6 +23,10 @@ export function Search({
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(36);
   const more = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchControls = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<number | undefined>(undefined);
   const results = useMemo(() => {
     const term = normalize(query.trim());
     if (!term) return [];
@@ -46,10 +50,44 @@ export function Search({
     observer.observe(target);
     return () => observer.disconnect();
   }, [limit, results]);
+  useEffect(() => {
+    if (pendingFocus.current === undefined) return;
+    const card = grid.current?.children[pendingFocus.current];
+    if (card instanceof HTMLElement) {
+      pendingFocus.current = undefined;
+      card.focus({ preventScroll: true });
+    }
+  }, [limit]);
 
   return (
-    <section className="title-search">
-      <div className="title-search-controls surface">
+    <section className="title-search" onKeyDownCapture={(event) => {
+      const target = event.target as HTMLElement;
+      if (event.key === "ArrowDown" && searchControls.current?.contains(target)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (target === searchInput.current)
+          (grid.current?.firstElementChild as HTMLElement | null)?.focus();
+        else searchInput.current?.focus();
+        return;
+      }
+      if (event.key === "ArrowUp" && target === searchInput.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        searchControls.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+        return;
+      }
+      const cards = grid.current;
+      if (event.key !== "ArrowDown" || limit >= results.length ||
+          !cards || !(event.target instanceof HTMLElement) || event.target.parentElement !== cards) return;
+      const columns = getComputedStyle(cards).gridTemplateColumns.trim().split(/\s+/).length;
+      const index = Array.prototype.indexOf.call(cards.children, event.target);
+      if (index + columns < cards.children.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      pendingFocus.current = Math.min(index + columns, results.length - 1);
+      setLimit((count) => count + 36);
+    }}>
+      <div ref={searchControls} className="title-search-controls surface">
         <h1>Pesquisar</h1>
         <div className="actions" role="group" aria-label="Tipo de título">
           {filters.map(([value, label]) => (
@@ -67,6 +105,7 @@ export function Search({
           ))}
         </div>
         <input
+          ref={searchInput}
           aria-label="Pesquisar por título"
           placeholder="Digite o nome de um filme ou série"
           value={query}
@@ -84,7 +123,7 @@ export function Search({
           : "Digite um título para começar a busca."}
       </p>
       {results.length > 0 && (
-        <div className="cards">
+        <div ref={grid} className="cards">
           {results.slice(0, limit).map((item) => (
             <MediaCard key={item.id} item={item} onSelect={onSelect} />
           ))}

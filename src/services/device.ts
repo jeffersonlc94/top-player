@@ -25,3 +25,10 @@ export function deviceIdentity() {
   }
   return { id, key, pin, ip, mac };
 }
+
+export function changeDevicePin(pin: string) {
+  if (!/^\d{4}$/.test(pin)) throw Error("Use quatro números para a Device Key.");
+  localStorage.setItem("top-player:device-pin", pin);
+  window.dispatchEvent(new Event("top-player:device-key-changed"));
+  return deviceIdentity();
+}

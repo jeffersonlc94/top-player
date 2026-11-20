@@ -1,11 +1,13 @@
 import { TVSelect } from "../components/TVSelect";
 import { classify } from "../models/catalog";
 import { ImportFile } from "../components/ImportFile";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
+import { sourceConfiguration } from "../security/configuration";
 import type { Source } from "../models";
-import { importSource } from "../providers";
+import { testConnection } from "../providers/testConnection";
+import { refreshSourceExpirations } from "../services/sourceExpiration";
 import { sourceExpiration, supportsMetadata } from "../services/metadata";
 import { isTizenTv } from "../performance/tasks";
 const sameAccount = (a: Source, b: Source) =>
@@ -26,12 +28,44 @@ export function SourceSettings() {
     useStore();
   const [form, setForm] = useState<Source | null>(null),
     [message, setMessage] = useState(""),
-    [reportId, setReportId] = useState(""),
+    [testing, setTesting] = useState(false),
     [checkingExpiration, setCheckingExpiration] = useState("");
   const saved = sources.find((s) => s.id === form?.id);
-  const report = sources.find((s) => s.id === reportId)?.importReport;
-  const field = (key: keyof Source, value: unknown) =>
+  const testAbort = useRef<AbortController | null>(null);
+  const editor = useRef<HTMLElement>(null);
+  const feedback = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (form && message) feedback.current?.scrollIntoView({ block: "nearest" });
+  }, [message]);
+  useEffect(() => () => testAbort.current?.abort(), []);
+  useEffect(() => {
+    if (form) requestAnimationFrame(() => editor.current?.querySelector<HTMLElement>("button,input")?.focus());
+  }, [form?.id]);
+  useEffect(() => { void refreshSourceExpirations().catch(() => {}); }, []);
+  useEffect(() => {
+    if (!form) return;
+    const back = (event: Event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      testAbort.current?.abort();
+      setForm(null);
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(".settings-content .source button")?.focus());
+    };
+    document.addEventListener("top-player:back", back, true);
+    return () => document.removeEventListener("top-player:back", back, true);
+  }, [!!form]);
+  const openForm = (source: Source) => {
+    testAbort.current?.abort();
+    setTesting(false);
+    setMessage("");
+    setForm({ ...source });
+  };
+  const field = (key: keyof Source, value: unknown) => {
+    testAbort.current?.abort();
+    setTesting(false);
+    setMessage("");
     setForm((f) => (f ? { ...f, [key]: value } : f));
+  };
   const run = async (task: () => Promise<unknown>, reload = true) => {
     try {
       await task();
@@ -49,10 +83,14 @@ export function SourceSettings() {
       const expiresAt = await sourceExpiration(source);
       await db.transaction("rw", db.sources, async () => {
         const current = await db.sources.get(source.id);
-        if (current && sameAccount(current, source) && current.updated === source.updated)
-          await db.sources.update(source.id, { expiresAt });
+                if (current && sameAccount(current, source) && current.updated === source.updated)
+          await db.sources.update(source.id, {
+            ...(expiresAt === undefined ? {} : { expiresAt }),
+            expirationCheckedAt: Date.now(),
+          });
       });
       useStore.setState({ sources: await db.sources.toArray() });
+      if (expiresAt === undefined) setMessage("O provedor não informou a data de vencimento.");
     } catch {
       setMessage("Não foi possível consultar o vencimento. Tente novamente.");
     } finally {
@@ -62,7 +100,6 @@ export function SourceSettings() {
   return (
     <>
       <header>
-        <span className="eyebrow">SEU APLICATIVO, SUAS FONTES</span>
         <h1>Listas IPTV</h1>
       </header>
       <section>
@@ -74,7 +111,7 @@ export function SourceSettings() {
             Cancelar importação
           </button>
         )}
-        <button onClick={() => setForm(fresh())}>+ Adicionar fonte</button>
+        <button onClick={() => openForm(fresh())}>+ Adicionar fonte</button>
         {sources.map((s) => (
           <div className="source" key={s.id}>
             <div>
@@ -85,6 +122,10 @@ export function SourceSettings() {
                   ? new Date(s.updated).toLocaleString("pt-BR")
                   : "Ainda não importada"}
               </p>
+              {typeof s.expiresAt === "number" && s.expiresAt - Date.now() <= 7 * 86400000 &&
+                <p role="status" className="source-warning">{s.expiresAt < Date.now()
+                  ? "Lista vencida. Consulte o provedor para renovar."
+                  : "Sua lista vence nos próximos 7 dias. Consulte o provedor para renovar."}</p>}
               {s.type !== "direct" && <p>
                 {s.expiresAt === null ? "Sem vencimento"
                   : typeof s.expiresAt === "number" ?
@@ -92,12 +133,7 @@ export function SourceSettings() {
                     : "Vencimento não informado"}
               </p>}
             </div>
-            <button onClick={() => setForm(s)}>Editar</button>
-            {s.importReport && (
-              <button onClick={() => setReportId(s.id)}>
-                Diagnóstico da importação
-              </button>
-            )}
+            <button onClick={() => openForm(s)}>Editar</button>
             <button disabled={busy} onClick={() => refresh(s)}>
               Atualizar
             </button>
@@ -132,7 +168,7 @@ export function SourceSettings() {
         ))}
       </section>
       {form && (
-        <section className="editor">
+        <section ref={editor} className="editor">
           <h2>
             {sources.some((s) => s.id === form.id)
               ? "Editar fonte"
@@ -144,7 +180,9 @@ export function SourceSettings() {
               void run(async () => {
                 const automatic = {
                   ...form,
+                  ...sourceConfiguration(form),
                   expiresAt: saved && sameAccount(saved, form) ? saved.expiresAt : undefined,
+                  expirationCheckedAt: saved && sameAccount(saved, form) ? saved.expirationCheckedAt : undefined,
                   kind: classify(
                     form.name,
                     form.category || "",
@@ -158,6 +196,7 @@ export function SourceSettings() {
               }, false);
             }}
           >
+            <p>Escolha M3U para uma URL de lista, Xtream Codes para servidor, usuário e senha, ou link direto para um vídeo.</p>
             <label>
               Tipo
               <TVSelect
@@ -261,7 +300,7 @@ export function SourceSettings() {
                       setMessage(`${count} programas importados`);
                     }} />
                   <label>
-                    Ajuste de horário (todas as listas)
+                    Ajuste de horário do guia (todas as listas)
                     <TVSelect value={settings.epgShift}
                       onChange={(e) => configure({ epgShift: +e.target.value })}>
                       {Array.from({ length: 49 }, (_, i) => (i - 24) * 30).map((minutes) => (
@@ -271,6 +310,7 @@ export function SourceSettings() {
                       ))}
                     </TVSelect>
                   </label>
+                  <p>Desloca os horários exibidos no guia de todas as listas. Use quando a programação estiver adiantada ou atrasada em relação à hora da TV.</p>
                 </>
               )}
             </fieldset>
@@ -304,110 +344,38 @@ export function SourceSettings() {
               />{" "}
               Exigir gateway para reprodução desta fonte
             </label>
+            <p ref={feedback} className="connection-feedback" role="status" aria-live="polite" aria-atomic="true">{message}</p>
             <div className="actions">
               <button
                 type="button"
-                onClick={() =>
-                  run(async () => {
-                    const items = await importSource(form);
-                    setMessage(`Conexão válida: ${items.length} itens`);
-                  })
-                }
+                disabled={testing || busy}
+                onClick={async () => {
+                  testAbort.current?.abort();
+                  const controller = new AbortController();
+                  testAbort.current = controller;
+                  setTesting(true);
+                  setMessage("Testando conexão…");
+                  try {
+                    setMessage("Conexão OK. " + await testConnection(form, controller.signal));
+                  } catch (error) {
+                    if (!controller.signal.aborted)
+                      setMessage("Falha na conexão. " + (error instanceof Error ? error.message : "Não foi possível conectar ao servidor."));
+                  } finally {
+                    if (testAbort.current === controller) setTesting(false);
+                  }
+                }}
               >
-                Testar conexão
+                {testing ? "Testando conexão…" : "Testar conexão"}
               </button>
-              <button>Salvar e importar</button>
-              <button type="button" onClick={() => setForm(null)}>
+              <button disabled={busy || testing}>Salvar e importar</button>
+              <button type="button" onClick={() => { testAbort.current?.abort(); setForm(null); }}>
                 Cancelar
               </button>
             </div>
           </form>
         </section>
       )}
-      {report && (
-        <div
-          className="modal-backdrop"
-          onKeyDown={(e) => {
-            if (e.key === "Escape" || e.keyCode === 10009) {
-              e.preventDefault();
-              e.stopPropagation();
-              setReportId("");
-            }
-          }}
-        >
-          <article
-            className="modal import-diagnostic"
-            role="dialog"
-            aria-label="Diagnóstico da importação"
-          >
-            <button autoFocus onClick={() => setReportId("")}>
-              Voltar às fontes
-            </button>
-            <h2>Diagnóstico da importação</h2>
-            <p>
-              Fonte {report.protocol.toUpperCase()} ·{" "}
-              {report.input.toLocaleString("pt-BR")} entradas recebidas
-            </p>
-            <table>
-              <thead>
-                <tr>
-                  <th>Conteúdo</th>
-                  <th>Importados</th>
-                  <th>Salvos</th>
-                  <th>Categorias</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(
-                  ["live", "movie", "series", "episodes", "unknown"] as const
-                ).map((kind) => (
-                  <tr key={kind}>
-                    <td>
-                      {
-                        {
-                          live: "TV ao Vivo",
-                          movie: "Filmes",
-                          series: "Séries",
-                          episodes: "Episódios",
-                          unknown: "Não identificados",
-                        }[kind]
-                      }
-                    </td>
-                    <td>{report.counts[kind].toLocaleString("pt-BR")}</td>
-                    <td>
-                      {report.stored?.[kind]?.toLocaleString("pt-BR") ?? "—"}
-                    </td>
-                    <td>
-                      {kind === "episodes"
-                        ? "—"
-                        : report.categories[kind].toLocaleString("pt-BR")}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p>
-              {report.invalid} entradas inválidas · {report.duplicates} entradas
-              repetidas
-            </p>
-            {!!report.counts.unknown && (
-              <p>
-                Conteúdos sem evidência suficiente ficam em Pesquisar → Não
-                identificados, preservados sem misturar as três seções.
-              </p>
-            )}
-            {report.unknown.map((m, i) => (
-              <p key={i}>
-                {m.title} · {m.reason}
-              </p>
-            ))}
-            {!!report.warnings.length && (
-              <p>Ocorrências: {report.warnings.join(", ")}</p>
-            )}
-          </article>
-        </div>
-      )}
-      <p role="status">{message}</p>
+      {!form && <p role="status">{message}</p>}
     </>
   );
 }

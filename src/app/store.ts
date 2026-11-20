@@ -102,6 +102,10 @@ export const useStore = create<State>((set, get) => ({
       ...stored,
       subtitles: { ...subtitleDefaults, ...stored?.subtitles },
     };
+    if (!merged.tmdbToken.trim()) {
+      merged.tmdbEnabled = false;
+      merged.tmdbLibrarySync = false;
+    }
     if (!stored?.visualVersion) {
       merged.visualVersion = 2;
       if (!stored?.accent || stored.accent === "#68ef9b")
@@ -345,6 +349,10 @@ export const useStore = create<State>((set, get) => ({
         ...patch.subtitles,
       },
     };
+    if (!settings.tmdbToken.trim()) {
+      settings.tmdbEnabled = false;
+      settings.tmdbLibrarySync = false;
+    }
     if (settings.accent !== previous.accent || settings.theme !== previous.theme) {
       try {
         localStorage.setItem(

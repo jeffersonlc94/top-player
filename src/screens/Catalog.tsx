@@ -3,6 +3,8 @@ import { prefetchImages } from "../cache/images";
 import { findSeriesArtwork } from "../services/catalogArtwork";
 import { isTizenTv } from "../performance/tasks";
 import { TVSelect } from "../components/TVSelect";
+import { contentLocked, parentalFolder, useParentalAccess } from "../security/parental";
+import { ParentalControl, type ParentalRequest } from "../components/ParentalControl";
 import { useStore } from "../app/store";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Kind, Media } from "../models";
@@ -51,6 +53,8 @@ export function Catalog({
     searchTrigger = useRef<HTMLButtonElement>(null),
     lastCard = useRef<string>(saved.selected || ""),
     lastQuery = useRef(query);
+  const [parentalRequest, setParentalRequest] = useState<ParentalRequest>();
+  const parentalTrigger = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const t = setTimeout(() => {
       setSearch(query);
@@ -153,6 +157,25 @@ export function Catalog({
     [scope, mode],
   );
   const hints = useStore((s) => s.categoryHints);
+  const parentalSettings = useStore((s) => s.settings);
+  const rawItems = useStore((s) => s.items);
+  const sources = useStore((s) => s.sources);
+  const parentalUnlocked = useParentalAccess((s) => s.unlocked);
+  const unlockedFolders = useParentalAccess((s) => s.folders);
+  const lockedCategories = useMemo(() => {
+    const blocked = new Map<string, Set<string>>();
+    const enabled = new Set(sources.filter((source) => source.enabled).map((source) => source.id));
+    const type = title === "Filmes" ? "movie" : title === "Séries" ? "series" : undefined;
+    if (!type) return blocked;
+    for (const item of rawItems) {
+      if (item.kind !== type || item.episode || !enabled.has(item.sourceId) ||
+          !contentLocked(item, parentalSettings, { unlocked: parentalUnlocked, folders: unlockedFolders })) continue;
+      const folders = blocked.get(item.category) || new Set<string>();
+      folders.add(parentalFolder(item));
+      blocked.set(item.category, folders);
+    }
+    return blocked;
+  }, [rawItems, sources, title, parentalSettings.parentalPin, parentalSettings.parentalFolders, parentalUnlocked, unlockedFolders]);
   const catalogLoading = useStore((s) => s.catalogLoading);
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -163,10 +186,12 @@ export function Catalog({
     const type =
       title === "Filmes" ? "movie" : title === "Séries" ? "series" : kind;
     for (const hint of hints)
-      if (hint.kind === type && !counts.has(hint.name))
+      if (title !== "Favoritos" && hint.kind === type && !counts.has(hint.name))
         counts.set(hint.name, 0);
+    for (const name of lockedCategories.keys())
+      if (!counts.has(name)) counts.set(name, 0);
     return [...counts].sort((a, b) => a[0].localeCompare(b[0], "pt-BR"));
-  }, [scope, hints, title, kind]);
+  }, [scope, hints, title, kind, lockedCategories]);
   const categoryIndex = useMemo(() => {
     const map = new Map<string, Media[]>();
     for (const m of base) {
@@ -201,6 +226,25 @@ export function Catalog({
   );
   useWholeRows(root, `${expanded}:${categoryPage}:${categories.length}`);
   const choose = (name: string, nextMode = "all") => {
+    const folders = lockedCategories.get(name);
+    if (folders?.size) {
+      parentalTrigger.current = document.activeElement as HTMLElement;
+      setParentalRequest({
+        name, folders: [...folders],
+        onUnlock: () => {
+          setParentalRequest(undefined);
+          selectCategory(name, nextMode);
+        },
+        onCancel: () => {
+          setParentalRequest(undefined);
+          parentalTrigger.current?.focus();
+        },
+      });
+      return;
+    }
+    selectCategory(name, nextMode);
+  };
+  const selectCategory = (name: string, nextMode: string) => {
     setCategory(name);
     setMode(nextMode);
     setPage(0);
@@ -406,7 +450,17 @@ export function Catalog({
         <aside className={continuous ? "catalog-categories catalog-sidebar-full surface" : "catalog-categories surface"}>
           {showCategoriesButton ? <h2>Categorias</h2> : searchButton}
           <div className="category-scroll">
-            {(categoryPage === 0 ? [
+            {title === "Favoritos" && ([
+              ["all", "Todos"], ["live", "TV ao vivo"], ["movie", "Filmes"], ["series", "Séries"],
+            ] as const).map(([type, label]) => (
+              <button key={type} aria-pressed={kind === type} onClick={() => {
+                setKind(type);
+                setCategory("Todas");
+                setMode("all");
+                setPage(0);
+              }}>{label}<b>{items.filter((item) => !item.episode && (type === "all" || item.kind === type)).length}</b></button>
+            ))}
+            {(categoryPage === 0 && title !== "Favoritos" ? [
               ["Todas", "all", "Todos"],
               ["Todas", "continue", "Continuar assistindo"],
               ["Todas", "favorites", "★ Favoritos"],
@@ -428,7 +482,7 @@ export function Catalog({
                   aria-pressed={category === name}
                   onClick={() => choose(name)}
                 >
-                  <span>{name}</span>
+                  <span>{lockedCategories.has(name) && <span aria-label="Bloqueada">🔒 </span>}{name}</span>
                   <b>{count || "…"}</b>
                 </button>
               ))}
@@ -462,7 +516,9 @@ export function Catalog({
             <div>
               {!brand && <span className="eyebrow">{title.toUpperCase()}</span>}
               <h1>
-                {category === "Todas"
+                  {title === "Favoritos" && category === "Todas"
+                    ? kind === "all" ? "Favoritos" : "Favoritos · " + ({ live: "TV ao vivo", movie: "Filmes", series: "Séries", unknown: "Outros" }[kind])
+                    : category === "Todas"
                   ? mode === "continue"
                     ? "Continuar assistindo"
                     : mode === "favorites"
@@ -559,6 +615,7 @@ export function Catalog({
           </p>
         </div>
       </div>
+      {parentalRequest && <ParentalControl request={parentalRequest} />}
     </div>
   );
 }

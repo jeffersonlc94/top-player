@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 type KeyboardField = HTMLInputElement | HTMLTextAreaElement;
 export function Keyboard() {
   const [target, setTarget] = useState<KeyboardField | null>(null),
     [value, setValue] = useState(""),
     [upper, setUpper] = useState(false);
   const preview = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    if (target) dialog.current?.showModal();
+  }, [target]);
   useEffect(() => {
     if (!target) return;
     const update = () => setValue(target.value);
@@ -19,6 +24,7 @@ export function Keyboard() {
       if (target && (e.key === "Escape" || e.key === "BrowserBack" || e.key === "GoBack" || e.keyCode === 10009)) {
         e.preventDefault();
         e.stopImmediatePropagation();
+        dialog.current?.close();
         target.focus();
         setTarget(null);
         return;
@@ -30,7 +36,7 @@ export function Keyboard() {
             ["text", "url", "password", "search", "email", "tel", "number"].includes(e.target.type)))
       )
         return;
-      if (e.target.hasAttribute("data-edit-on-focus")) return;
+      if (e.target.hasAttribute("data-edit-on-focus") || e.target.hasAttribute("data-inline-keyboard")) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.repeat) return;
@@ -42,6 +48,7 @@ export function Keyboard() {
     return () => window.removeEventListener("keydown", handler, true);
   }, [target]);
   if (!target) return null;
+  const numeric = target.inputMode === "numeric";
   const write = (value: string) => {
     const max = target.maxLength;
     const setter = Object.getOwnPropertyDescriptor(
@@ -53,12 +60,13 @@ export function Keyboard() {
     setValue(target.value);
   };
   const close = () => {
+    dialog.current?.close();
     target.focus();
     setTarget(null);
   };
-  return (
-    <div className="modal-backdrop keyboard-layer">
-      <div role="dialog" className="modal">
+  return createPortal(
+      <dialog ref={dialog} className={`modal keyboard-layer keyboard-dialog ${numeric ? "keyboard-numeric" : ""}`}
+        aria-label="Teclado" onCancel={(event) => { event.preventDefault(); close(); }}>
         <h2>Teclado</h2>
         <div className="keyboard-value" ref={preview}>
           {target.type === "password"
@@ -66,7 +74,7 @@ export function Keyboard() {
             : value || "Digite com as setas e OK"}
         </div>
         <div className="keyboard">
-          <div className="keyboard-characters">
+          {!numeric && <div className="keyboard-characters">
             {(upper ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ" : "abcdefghijklmnopqrstuvwxyz")
               .concat(":/._-?=&@%+#")
               .split("")
@@ -75,7 +83,7 @@ export function Keyboard() {
                   {c}
                 </button>
               ))}
-          </div>
+          </div>}
           <div className="keyboard-numbers" role="group" aria-label="Teclado numérico">
             {Array.from("7894561230", (digit) => (
               <button key={digit} onClick={() => write(target.value + digit)}>
@@ -85,8 +93,8 @@ export function Keyboard() {
           </div>
         </div>
         <div className="actions">
-          <button onClick={() => setUpper(!upper)}>Maiúsculas</button>
-          <button onClick={() => write(target.value + " ")}>Espaço</button>
+          {!numeric && <button onClick={() => setUpper(!upper)}>Maiúsculas</button>}
+          {!numeric && <button onClick={() => write(target.value + " ")}>Espaço</button>}
           <button onClick={() => write(target.value.slice(0, -1))}>
             Apagar
           </button>
@@ -95,7 +103,7 @@ export function Keyboard() {
             Concluir
           </button>
         </div>
-      </div>
-    </div>
+      </dialog>,
+    document.body,
   );
 }

@@ -4,6 +4,9 @@ import { useTmdbSync, withTmdb } from "../services/tmdbSync";
 import { Icon } from "../components/Icon";
 import { HomeHero } from "../components/HomeHero";
 import { HeaderClock } from "../components/HeaderClock";
+import { ParentalControl } from "../components/ParentalControl";
+import { contentLocked, useParentalAccess } from "../security/parental";
+import { refreshSourceExpirations } from "../services/sourceExpiration";
 import { useShallow } from "zustand/react/shallow";
 import { startManagement } from "../services/managementClient";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -93,10 +96,13 @@ export function App() {
     liveRows = useRef<Media[]>([]),
     navRef = useRef<HTMLElement | null>(null);
   const sharedPosters = useMemo(() => sharedPosterUrls(items), [items]);
+  const parentalUnlocked = useParentalAccess((state) => state.unlocked);
+  const unlockedFolders = useParentalAccess((state) => state.folders);
   const visible = useMemo(() => {
     const enabled = new Set(sources.filter((s) => s.enabled).map((s) => s.id));
     return items.filter(
-      (m) => enabled.has(m.sourceId) && !(m.kind === "live" && !m.url),
+      (m) => enabled.has(m.sourceId) && !(m.kind === "live" && !m.url) &&
+        !contentLocked(m, settings, { unlocked: parentalUnlocked, folders: unlockedFolders }),
     ).map((item) => {
       const projected = withTmdb(item, settings.tmdbEnabled);
       if (projected.kind !== "movie" && projected.kind !== "series") return projected;
@@ -104,7 +110,7 @@ export function App() {
         usablePoster(item.image, item.title, sharedPosters);
       return image === projected.image ? projected : { ...projected, image };
     });
-  }, [items, sources, settings.tmdbEnabled, sharedPosters]);
+  }, [items, sources, settings.tmdbEnabled, settings.parentalPin, settings.parentalFolders, parentalUnlocked, unlockedFolders, sharedPosters]);
   const movies = useMemo(
       () => visible.filter((m) => m.kind === "movie"),
       [visible],
@@ -200,6 +206,15 @@ export function App() {
   }, [settings.accent, settings.theme, settingsReady]);
   const opening = !loaded || firstImport;
   useEffect(() => {
+    if (opening) return;
+    const check = () => {
+      if (!document.hidden && !playingRef.current) void refreshSourceExpirations().catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, 3600000);
+    return () => clearInterval(timer);
+  }, [opening]);
+  useEffect(() => {
     if (!opening) navRef.current?.querySelector<HTMLElement>("button")?.focus();
   }, [opening]);
   useEffect(() => {
@@ -248,6 +263,19 @@ export function App() {
     return () => clearInterval(t);
   }, []);
   const stop = () => setPlaying(null);
+  useEffect(() => {
+    const lock = () => {
+      if (document.hidden) useParentalAccess.setState({ unlocked: false, folders: [] });
+    };
+    document.addEventListener("visibilitychange", lock);
+    return () => document.removeEventListener("visibilitychange", lock);
+  }, []);
+  useEffect(() => {
+    if (!settings.parentalPin || parentalUnlocked) return;
+    const access = { unlocked: parentalUnlocked, folders: unlockedFolders };
+    if (playing && contentLocked(playing.item, settings, access)) setPlaying(null);
+    if (detail && contentLocked(detail, settings, access)) setDetail(null);
+  }, [settings.parentalPin, settings.parentalFolders, parentalUnlocked, unlockedFolders, playing?.item.id, detail?.id]);
   const returnToLive = (id: string) => {
     setLiveReturn({ id });
     setPresentation("preview");
@@ -256,6 +284,11 @@ export function App() {
     );
   };
   const back = () => {
+    const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+    if (dialog) {
+      dialog.close();
+      return;
+    }
     if (exit) {
       setExit(false);
       return;
@@ -411,7 +444,6 @@ export function App() {
         <div className="brand">
           <span>▶</span> TOP<span>PLAYER</span>
         </div>
-        <p className="brand-sub">SEU UNIVERSO EM PLAY</p>
         <nav ref={navRef} aria-label="Navegação principal">
           {navigation.map(([icon, name]) => (
             <button
@@ -429,6 +461,7 @@ export function App() {
             </button>
           ))}
         </nav>
+        <ParentalControl />
         <div className="sidebar-bottom">
           <i /> Biblioteca pessoal
           <small>
@@ -438,7 +471,7 @@ export function App() {
         </div>
       </aside>
       <main className={section === "Início" ? "home-main" :
-        compactCatalog ? "fixed-catalog-layout" : undefined}>
+        compactCatalog ? "fixed-catalog-layout" : section === "Configurações" ? "fixed-settings-layout" : undefined}>
         {!compactCatalog && <div className="topline">
           <span>
             {section === "Início"
@@ -566,7 +599,7 @@ export function App() {
             (catalogLoading
               ? `Carregando biblioteca · ${items.length.toLocaleString("pt-BR")} registros disponíveis`
               : message) ||
-            "Reprodutor pessoal · Seu conteúdo, sua experiência"}
+            ""}
           {failedImport && !busy && <button onClick={() => void refresh(failedImport)}>Tentar novamente</button>}
         </footer>
       </main>
@@ -598,7 +631,7 @@ export function App() {
       )}
       {exit && (
         <div className="modal-backdrop">
-          <div className="modal" role="dialog" aria-label="Sair">
+          <div className="modal exit-dialog" role="dialog" aria-label="Sair">
             <h2>Sair do TOP PLAYER?</h2>
             <div className="actions">
               <button onClick={() => setExit(false)}>Continuar aqui</button>

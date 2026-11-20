@@ -1,12 +1,12 @@
 :root {
   font-family: Arial, Helvetica, sans-serif;
-  color: #f5f5f7;
+  color: #ffffff;
   background: #08090c;
   --bg: #08090c;
   --surface: #16171c;
-  --muted: #b4b5bf;
+  --muted: #ffffff;
   --accent: #ef3340;
-  --remote-focus: #68f5ff;
+  --remote-focus: #ffe066;
   --remote-focus-edge: #08090c;
   font-size: clamp(22px, 1.25vw, 42px);
   font-weight: 500;
@@ -65,7 +65,7 @@ select:focus-visible,
 textarea:focus-visible,
 a:focus-visible,
 [tabindex="0"]:focus-visible {
-  outline: 4px solid var(--remote-focus);
+  outline: 5px solid var(--remote-focus);
   outline-offset: -5px;
   box-shadow: inset 0 0 0 7px var(--remote-focus-edge);
   position: relative;
@@ -146,7 +146,7 @@ small {
 }
 .brand-sub {
   font-size: 0.48rem;
-  color: #b5b6bf;
+  color: #fff;
   letter-spacing: 0.16em;
   margin: 0.7rem 0 2.3rem;
 }
@@ -202,7 +202,7 @@ main {
   align-items: center;
   font-size: 0.65rem;
   letter-spacing: 0.12em;
-  color: #c5c5ce;
+  color: #fff;
   margin-bottom: 1rem;
 }
 .topline b {
@@ -351,6 +351,16 @@ main {
 .card:hover {
   background: transparent;
 }
+.card:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 5px solid var(--remote-focus);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--remote-focus-edge);
+  pointer-events: none;
+  z-index: 5;
+}
 .poster {
   aspect-ratio: 2/3;
   position: relative;
@@ -370,7 +380,7 @@ main {
 .poster:has(img:not([src])):after {
   content: "▶";
   font-size: 2rem;
-  color: #a7a7b5;
+  color: #fff;
 }
 .channel .poster {
   aspect-ratio: 16/10;
@@ -378,7 +388,7 @@ main {
 .monogram {
   font-size: 2rem;
   font-weight: 800;
-  color: #c3c2cd;
+  color: #fff;
 }
 .badge {
   position: absolute;
@@ -506,7 +516,7 @@ progress {
 .search-label {
   display: block;
   margin: 0.7rem 0 1.2rem;
-  color: #cdccd7;
+  color: #fff;
   font-size: 0.8rem;
 }
 .search-label input {
@@ -621,7 +631,7 @@ progress {
 }
 .channel-number {
   font-size: 0.72rem;
-  color: #d0cfda;
+  color: #fff;
   width: 1.3rem;
 }
 .channel-logo {
@@ -678,7 +688,7 @@ progress {
   align-items: center;
   text-align: center;
   padding: 1rem;
-  color: #e8e7ef;
+  color: #fff;
 }
 .preview-empty > span {
   font-size: 2.5rem;
@@ -708,7 +718,7 @@ progress {
 }
 .live-program .remote-hint {
   font-size: 0.66rem;
-  color: #cac9d6;
+  color: #fff;
 }
 .settings-layout {
   display: grid;
@@ -741,7 +751,7 @@ progress {
 label.field {
   display: block;
   margin: 1rem 0;
-  color: #e5e4ec;
+  color: #fff;
   font-size: 0.95rem;
   font-weight: 600;
 }
@@ -822,7 +832,7 @@ label.field {
 }
 .color-palette-dialog {
   width: min(35rem, 90vw);
-  color: #f5f5f7;
+  color: #fff;
   padding: 1rem;
 }
 .color-palette-dialog::backdrop {
@@ -910,7 +920,7 @@ label.field {
 }
 .device-info dt {
   font-weight: bold;
-  color: #d2d1dc;
+  color: #fff;
 }
 .device-info dd {
   margin: 0;
@@ -991,7 +1001,7 @@ label.field {
   font-size: 0.95rem;
 }
 .details-meta {
-  color: #eee;
+  color: #fff;
   font-weight: 700;
 }
 .modal section {
@@ -1147,6 +1157,108 @@ label.field {
 .keyboard-layer {
   z-index: 100;
 }
+.keyboard-dialog::backdrop {
+  background: #000b;
+}
+.keyboard-numeric {
+  width: min(23rem, 90vw);
+}
+.keyboard-numeric .keyboard {
+  display: block;
+}
+.exit-dialog {
+  width: min(27rem, 85vw);
+}
+.exit-dialog h2 {
+  margin-top: 0;
+}
+.fixed-settings-layout {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.fixed-settings-layout > .topline,
+.fixed-settings-layout .settings-screen > header {
+  flex-shrink: 0;
+}
+.fixed-settings-layout .settings-screen {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fixed-settings-layout .settings-layout {
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.fixed-settings-layout .settings-tabs {
+  position: static;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 0.25rem;
+}
+.fixed-settings-layout .settings-content {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.3rem;
+  scroll-padding: 0.5rem;
+}
+.fixed-settings-layout .settings-content > section > h2:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--surface);
+  margin-top: 0;
+  padding: 0.4rem 0;
+}
+.parental-control .parental-dialog {
+  position: fixed;
+  width: min(34rem, 92vw);
+}
+.catalog-screen > .parental-control {
+  position: absolute;
+}
+.parental-dialog form > label {
+  display: block;
+  margin: 0.6rem 0;
+}
+.parental-dialog form > label > input {
+  display: block;
+  width: 100%;
+}
+.parental-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  max-width: 20rem;
+  margin: 0.6rem auto;
+}
+.parental-actions {
+  justify-content: center;
+}
+.connection-feedback:not(:empty) {
+  border: 1px solid var(--remote-focus);
+  border-radius: 0.4rem;
+  padding: 0.6rem 0.8rem;
+  margin: 0.75rem 0;
+}
+.parental-folder-list {
+  max-height: 48vh;
+  overflow-y: auto;
+  margin: 0.6rem 0;
+}
+.parental-folder-list > label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem;
+}
+.parental-folder-list small {
+  font-size: 0.75rem;
+}
 .keyboard {
   display: grid;
   grid-template-columns: minmax(0, 8fr) minmax(0, 3fr);
@@ -1202,7 +1314,7 @@ label.field {
 }
 .guide-header {
   font-size: 0.7rem;
-  color: #c2c2cf;
+  color: #fff;
   margin: 1rem 0;
 }
 .guide-row {
@@ -1230,18 +1342,18 @@ label.field {
 .guide-track small {
   display: block;
   font-size: 0.65rem;
-  color: #d2d1de;
+  color: #fff;
   margin-top: 0.25rem;
 }
 .guide-track > span {
   display: block;
   padding: 1rem;
   font-size: 0.75rem;
-  color: #b0b1be;
+  color: #fff;
 }
 footer {
   font-size: 0.7rem;
-  color: #c2c0cd;
+  color: #fff;
   min-height: 2rem;
   margin-top: 1rem;
   padding: 0.3rem 0;
@@ -1443,7 +1555,7 @@ input[type="file"] {
   inset: 0;
   display: grid;
   place-items: center;
-  color: #737583;
+  color: #fff;
   font-size: 3rem;
   background: linear-gradient(150deg, #292b34, #15161c);
 }
@@ -1646,7 +1758,7 @@ input[type="file"] {
   gap: 1rem;
   text-align: left;
   background: #24252e;
-  color: #f5f5f7;
+  color: #fff;
   font: inherit;
 }
 .tv-select-backdrop {
@@ -2011,7 +2123,7 @@ input[type="file"] {
 }
 .track-panel .track-limitation {
   font-size: 0.7rem;
-  color: #bbbcc5;
+  color: #fff;
   margin: 0.6rem 0 0.2rem;
 }
 .track-sync-toggle {
@@ -2071,7 +2183,7 @@ input[type="file"] {
 .timeline-times strong {
   font-weight: 500;
   font-size: 0.75rem;
-  color: #ddd;
+  color: #fff;
 }
 .timeline.is-scrubbing .timeline-times strong {
   color: var(--accent);
@@ -2128,6 +2240,37 @@ input[type="checkbox"]:focus-visible {
   color: var(--text, #fff);
   width: min(90vw, 54rem);
   max-height: 85vh;
+}
+.license-dialog {
+  overflow: hidden;
+}
+.license-text[tabindex] {
+  max-height: 55vh;
+  overflow-y: auto;
+  padding: 0.6rem;
+}
+.app-sidebar > .parental-control {
+  margin-top: 0.5rem;
+}
+.app-sidebar > .parental-control > button {
+  width: 100%;
+}
+.immersive-section .app-sidebar > .parental-control > button {
+  padding: 0.5rem 0;
+}
+.immersive-section .app-sidebar > .parental-control > button .parental-label {
+  display: none;
+}
+.parental-control dialog {
+  min-width: min(80vw, 26rem);
+}
+.source-warning {
+  border-left: 4px solid var(--remote-focus);
+  padding-left: 0.6rem;
+}
+.source-credentials,
+.editor form {
+  gap: 0.8rem;
 }
 .license-dialog::backdrop {
   background: #000a;
@@ -2372,10 +2515,10 @@ input[type="checkbox"]:focus-visible {
   max-height: calc(100vh - 3rem);
 }
 .catalog-sidebar-full .category-scroll {
-  flex: 1 1 0;
+  flex: 0 0 auto;
 }
 .live-left .live-categories .live-scroll {
-  flex: 1 1 0;
+  flex: 0 0 auto;
 }
 .live-left .live-categories > input {
   flex-shrink: 0;
@@ -2384,7 +2527,7 @@ input[type="checkbox"]:focus-visible {
 }
 .catalog-sidebar-full .category-scroll > button,
 .live-left .live-categories .live-scroll > button {
-  height: auto;
+  height: var(--list-row-height, auto);
   min-height: 2.6rem;
   padding-block: 0.35rem;
 }

@@ -43,6 +43,7 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
   if (![1, "1", true].includes(auth.user_info?.auth))
     throw Error("Problema de autorização");
   s.expiresAt = accountExpiration(auth.user_info.exp_date);
+  s.expirationCheckedAt = Date.now();
   const items: Media[] = [];
   s.categories = [];
   let input = 0,

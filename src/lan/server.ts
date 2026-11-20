@@ -44,7 +44,6 @@ export function useTvNetworkServer(enabled: boolean) {
       });
       return;
     }
-    const identity = deviceIdentity();
     let worker: Worker;
     useTvNetwork.setState({ status: "Iniciando acesso na TV…", origin: "" });
     try {
@@ -89,6 +88,7 @@ export function useTvNetworkServer(enabled: boolean) {
         return;
       }
       if (r.type !== "request" || stopped) return;
+      const identity = deviceIdentity();
       let status = 200,
         body: unknown = {},
         contentType = "application/json; charset=utf-8";
@@ -226,7 +226,8 @@ export function useTvNetworkServer(enabled: boolean) {
             const sameAccount = validated.url === previous.url &&
               validated.username === previous.username && validated.password === previous.password;
             const updated = { ...validated, categories, catalogRevision, importReport, classificationVersion,
-              expiresAt: sameAccount ? previous.expiresAt : undefined };
+              expiresAt: sameAccount ? previous.expiresAt : undefined,
+              expirationCheckedAt: sameAccount ? previous.expirationCheckedAt : undefined };
             await db.sources.put(updated);
             useStore.setState((state) => ({ sources: state.sources.map((source) => source.id === id ? updated : source) }));
             if (updated.enabled && (updated.url !== previous.url || updated.username !== previous.username ||
@@ -255,9 +256,16 @@ export function useTvNetworkServer(enabled: boolean) {
           body: typeof body === "string" ? body : JSON.stringify(body),
         });
     };
-    worker.postMessage({ op: "start", ip: identity.ip });
+    const resetAccess = () => {
+      pairing.clear();
+      publishRequests();
+      newTvInvitation();
+    };
+    window.addEventListener("top-player:device-key-changed", resetAccess);
+    worker.postMessage({ op: "start", ip: deviceIdentity().ip });
     return () => {
       stopped = true;
+      window.removeEventListener("top-player:device-key-changed", resetAccess);
       clearTimeout(timeout);
       pairing.clear();
       worker.postMessage({ op: "stop" });

@@ -379,6 +379,7 @@ export function Details({
                       !latest.watched &&
                       latest.kind !== "live" && (
                         <button
+                          data-initial-focus
                           className="primary"
                           onClick={() => onPlay(latest)}
                         >
@@ -386,7 +387,7 @@ export function Details({
                         </button>
                       )}
                     <button
-                      data-initial-focus
+                      data-initial-focus={!latest.position || latest.watched || latest.kind === "live" ? "" : undefined}
                       className={latest.position ? "" : "primary"}
                       onClick={() => onPlay(latest, 0)}
                     >

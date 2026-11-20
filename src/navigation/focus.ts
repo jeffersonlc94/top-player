@@ -35,10 +35,12 @@ const textFields = 'textarea,input:not([type]),input[type="text"],input[type="se
 
 function neighboringCard(active: HTMLElement, direction: string) {
   const grid = active.parentElement;
-  if (!active.matches(".card") || !grid?.matches(".catalog-screen .cards")) return;
+  if (!active.matches(".card") || !grid?.matches(".catalog-screen .cards, .title-search .cards")) return;
   const columns = getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
   const index = Array.prototype.indexOf.call(grid.children, active);
   if (direction === "ArrowUp" && index < columns) {
+    if (grid.closest(".title-search"))
+      return grid.closest(".title-search")?.querySelector<HTMLElement>(".title-search-controls input");
     const catalog = grid.closest(".fixed-catalog-layout .catalog-screen");
     return catalog?.querySelector<HTMLElement>("#catalog-sort");
   }
@@ -107,6 +109,22 @@ export function installRemote(back: () => void) {
     cancelAnimationFrame(focusFrame);
     focusFrame = requestAnimationFrame(() => {
       if (!el.isConnected) return;
+      const panel = el.closest<HTMLElement>(".fixed-settings-layout .settings-content");
+      if (panel && !el.closest('dialog[open], [role="dialog"]')) {
+        const controls = panel.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex="0"]');
+        if (el === controls[0]) {
+          panel.scrollTop = 0;
+          return;
+        }
+        const section = el.closest("section");
+        const heading = section?.querySelector("h2");
+        const bounds = panel.getBoundingClientRect();
+        const rect = el.getBoundingClientRect();
+        const top = Math.max(bounds.top, heading?.getBoundingClientRect().bottom || bounds.top) + 12;
+        if (rect.top < top) panel.scrollTop -= top - rect.top;
+        else if (rect.bottom > bounds.bottom - 12) panel.scrollTop += rect.bottom - bounds.bottom + 12;
+        return;
+      }
       el.scrollIntoView({ block: "nearest", inline: "nearest" });
       if (!el.matches(".catalog-screen .card") || el.closest(".fixed-catalog-layout")) return;
       const header = el.closest(".catalog-screen")?.querySelector(".catalog-header");
@@ -171,8 +189,9 @@ export function installRemote(back: () => void) {
       return;
     }
     if (e.defaultPrevented || e.isComposing || !e.key.startsWith("Arrow")) return;
-    const root = document.querySelector('dialog[open], [role="dialog"]') || document;
     const active = document.activeElement as HTMLElement;
+    const root = active?.closest('dialog[open], [role="dialog"], [role="listbox"]')
+      || document.querySelector('dialog[open], [role="dialog"], [role="listbox"]') || document;
     if (e.key === "ArrowDown" && active?.matches(".catalog-screen .pagination button")) {
       e.preventDefault();
       return;
@@ -197,7 +216,7 @@ export function installRemote(back: () => void) {
     for (const el of scope.querySelectorAll<HTMLElement>(
       'button,input,select,textarea,a[href],[tabindex="0"]',
     )) {
-      if (el.hasAttribute("disabled")) continue;
+      if (el.hasAttribute("disabled") || el.closest('dialog:not([open])')) continue;
       const r = el.getBoundingClientRect();
       if (!r.width) continue;
       items.push(el);
@@ -206,6 +225,12 @@ export function installRemote(back: () => void) {
     e.preventDefault();
     const index = items.indexOf(active);
     if (index < 0 && root === document) {
+      const settingsFocus = items.find((el) => el.matches('.settings-tabs [aria-pressed="true"]'))
+        || items.find((el) => el.matches(".settings-tabs button"));
+      if (settingsFocus) {
+        settingsFocus.focus();
+        return;
+      }
       const liveFocus = items.find((el) => el.matches(
         '.live-workspace [data-restore-live-focus="true"], .live-workspace [data-guide-selected="true"], .live-categories button[aria-pressed="true"]',
       )) || items.find((el) => el.matches(".live-workspace .live-channel"));
@@ -216,6 +241,7 @@ export function installRemote(back: () => void) {
       }
     }
     let next = items[nextFocus(rects, index, e.key)];
+    if (vertical && next?.closest(".app-sidebar") && !active?.closest(".app-sidebar")) return;
     if (vertical && verticalGroup && index >= 0) {
       const candidates =
         e.key === "ArrowDown"

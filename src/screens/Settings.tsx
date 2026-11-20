@@ -1,8 +1,8 @@
 import { TVSelect } from "../components/TVSelect";
+import { ParentalControl } from "../components/ParentalControl";
 import thirdPartyLicense from "../../licenses/Rusty24h-Tizen-IPTV-Player-MIT.txt?raw";
-import { performanceSummary } from "../performance/tasks";
-import { diagnosticEvents } from "../performance/sessionLog";
-import { lazy, Suspense, useEffect, useRef, useMemo, useState } from "react";
+import dependencyLicenses from "../../licenses/dependencies.txt?raw";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
 import { resetImageCache } from "../cache/images";
@@ -11,7 +11,7 @@ import { ColorPicker } from "../components/ColorPicker";
 import { ImportFile } from "../components/ImportFile";
 import { importVpnProfile, localVpnProfile } from "../vpn/localProfile";
 import { Subtitle } from "../components/Subtitle";
-import { deviceIdentity } from "../services/device";
+import { changeDevicePin, deviceIdentity } from "../services/device";
 import { formatsFor, formatLabels } from "../player/formats";
 import type { StreamFormat } from "../models";
 const TvNetworkPairing = lazy(() =>
@@ -21,6 +21,7 @@ const TvNetworkPairing = lazy(() =>
 );
 const tabs = [
   "Geral",
+  "Controle dos pais",
   "Aparência",
   "Player",
   "Legendas",
@@ -48,18 +49,20 @@ export function SettingsScreen({
     ),
     [notice, setNotice] = useState(""),
     [estimate, setEstimate] = useState("");
-  const identity = useMemo(deviceIdentity, []);
+  const [identity, setIdentity] = useState(deviceIdentity);
+  const [devicePin, setDevicePin] = useState("");
   const [allowedFormats, setAllowedFormats] = useState(
     new Set<StreamFormat>(["auto"]),
   );
   const licenseDialog = useRef<HTMLDialogElement>(null);
-  const diagnosticDialog = useRef<HTMLDialogElement>(null);
-  const diagnosticButton = useRef<HTMLButtonElement>(null);
-  const [diagnostics, setDiagnostics] = useState("");
   const [localProfile, setLocalProfile] = useState<Awaited<ReturnType<typeof localVpnProfile>>>(null);
   const profile = localProfile || vpnProfile;
   const licenseTrigger = useRef<HTMLButtonElement>(null);
   const screen = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const panel = screen.current?.querySelector<HTMLElement>(".settings-content");
+    if (panel) panel.scrollTop = 0;
+  }, [tab]);
   useEffect(() => {
     requestAnimationFrame(() =>
       screen.current
@@ -82,7 +85,7 @@ export function SettingsScreen({
         dialog.close();
         return;
       }
-      if (!tab) return;
+      if (e.defaultPrevented || !tab) return;
       e.preventDefault();
       const name = tab;
       setTab(null);
@@ -137,7 +140,6 @@ export function SettingsScreen({
   return (
     <div ref={screen} className="settings-screen">
       <header>
-        <span className="eyebrow">DO SEU JEITO</span>
         <h1>Configurações</h1>
       </header>
       <div className="settings-layout">
@@ -209,6 +211,10 @@ export function SettingsScreen({
               </label>
             </section>
           )}
+          {tab === "Controle dos pais" && <section>
+            <h2>Controle dos pais</h2>
+            <ParentalControl manage />
+          </section>}
           {tab === "Aparência" && (
             <section>
               <h2>Aparência</h2>
@@ -617,12 +623,26 @@ export function SettingsScreen({
                     <dt>Device Key</dt>
                     <dd>{identity.pin}</dd>
                   </dl>
+                  <label>
+                    Nova Device Key (4 números)
+                    <input type="password" inputMode="numeric" maxLength={4} value={devicePin}
+                      onChange={(e) => setDevicePin(e.target.value.replace(/\D/g, ""))} />
+                  </label>
+                  <button onClick={() => {
+                    try {
+                      setIdentity(changeDevicePin(devicePin));
+                      setDevicePin("");
+                      setNotice("Device Key alterada. Conecte novamente os dispositivos usando a nova chave.");
+                    } catch {
+                      setNotice("Digite quatro números para a Device Key.");
+                    }
+                  }}>Alterar Device Key</button>
                   <p>
                     O QR Code aponta para o endereço desta TV na rede local. O
                     computador não participa da conexão.
                   </p>
                   <label>
-                    Endereço do gerenciador externo
+                    Endereço do gerenciador externo (opcional)
                     <input type="password" autoComplete="off"
                       placeholder="https://painel.exemplo:8790/"
                       defaultValue={settings.managerUrl}
@@ -632,6 +652,7 @@ export function SettingsScreen({
                           void save({ managerUrl });
                       }} />
                   </label>
+                  <p>O gerenciador externo é um servidor próprio para enviar e atualizar listas remotamente. Para administrar somente nesta rede, use o QR Code e o acesso web da TV.</p>
                   {settings.managerUrl && <p role="status">{useStore.getState().managerStatus}</p>}
                 </div>
               </div>
@@ -640,38 +661,8 @@ export function SettingsScreen({
           {tab === "Armazenamento" && (
             <section>
               <h2>Armazenamento e cache</h2>
-              <button ref={diagnosticButton} onClick={() => {
-                setDiagnostics(diagnosticEvents().reverse().map((event) => JSON.stringify(event)).join("\n"));
-                diagnosticDialog.current?.showModal();
-              }}>Log de falhas</button>
-              <dialog ref={diagnosticDialog} className="modal license-dialog" aria-label="Log de falhas"
-                onClose={() => diagnosticButton.current?.focus()}>
-                <button type="button" onClick={() => diagnosticDialog.current?.close()}>Voltar</button>
-                <h3>Log de falhas</h3>
-                <pre className="license-text" tabIndex={0} onKeyDown={(e) => {
-                  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  diagnosticDialog.current?.scrollBy(0, e.key === "ArrowDown" ? 96 : -96);
-                }}>{diagnostics || "Nenhum evento registrado."}</pre>
-              </dialog>
-              <button onClick={() => setNotice(JSON.stringify(performanceSummary()))}>
-                Diagnóstico de carregamento
-              </button>
-              <p>
-                As capas são buscadas diretamente pela TV e guardadas em tamanho
-                reduzido. Ao entrar em Filmes ou Séries, as próximas capas da
-                navegação são antecipadas automaticamente. O cache não depende
-                de computador nem do painel.
-              </p>
-              <p>
-                O catálogo é compactado. A capacidade de armazenamento depende
-                da quota que o sistema concede à TV.
-              </p>
-              <p>
-                O catálogo completo e o histórico são preservados. O cache de
-                capas é limitado automaticamente.
-              </p>
+              <p>O catálogo contém os nomes, categorias e links das suas listas. As capas ficam em um cache limitado e são baixadas conforme você navega.</p>
+              <p>Recarregar capas remove as imagens salvas para permitir uma nova tentativa de download. Limpar catálogo remove os títulos importados sem histórico. Depois, atualize as listas para baixar o catálogo novamente.</p>
               <div className="actions">
                 <button
                   onClick={() =>
@@ -735,7 +726,13 @@ export function SettingsScreen({
                   type="checkbox"
                   role="switch"
                   checked={settings.tmdbEnabled}
-                  onChange={(e) => save({ tmdbEnabled: e.target.checked })}
+                  onChange={(e) => {
+                    if (e.target.checked && !settings.tmdbToken.trim()) {
+                      setNotice("Para ativar o TMDB, cadastre o token na interface web. Em Dispositivo, ative o acesso pela rede e abra o endereço da TV.");
+                      return;
+                    }
+                    void save({ tmdbEnabled: e.target.checked });
+                  }}
                 />{" "}
                 Consultar o TMDB ao abrir detalhes
               </label>
@@ -773,7 +770,13 @@ export function SettingsScreen({
                 <button autoFocus onClick={() => licenseDialog.current?.close()}>
                   Fechar licença
                 </button>
-                <pre className="license-text">{thirdPartyLicense}</pre>
+                <pre className="license-text" tabIndex={0} aria-label="Texto completo das licenças"
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.currentTarget.scrollBy(0, e.key === "ArrowDown" ? 100 : -100);
+                  }}>{thirdPartyLicense + "\n\n" + dependencyLicenses}</pre>
               </dialog>
               <p>Este produto usa a API TMDB e não é endossado nem certificado pelo TMDB.</p>
               <a

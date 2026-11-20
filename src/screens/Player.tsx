@@ -53,6 +53,7 @@ export function Player({
     [rect, setRect] = useState({ left: 0, top: 0, width: 0, height: 0 }),
     [controls, setControls] = useState(true);
   const [aspect, setAspect] = useState<VideoAspect>("original");
+  const [liveRestart, setLiveRestart] = useState(0);
   const aspectRef = useRef<VideoAspect>("original");
   const allowAspect = item.kind === "movie" || item.kind === "series";
   const settings = useStore((s) => s.settings),
@@ -515,7 +516,7 @@ export function Player({
       document.removeEventListener("keydown", keys);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [item.id, startAt, settings.player]);
+  }, [item.id, startAt, settings.player, liveRestart]);
   useEffect(() => {
     const enabled = item.kind !== "live" && subtitlesEnabled;
     adapter.current?.subtitle(enabled);
@@ -755,6 +756,12 @@ export function Player({
             <button ref={playbackButton} className="play-toggle" autoFocus onClick={togglePlayback}>
               {status === "Pausado" ? "Reproduzir" : "Pausar"}
             </button>
+          )}
+          {item.kind === "live" && status === "Pausado" && (
+            <button onClick={() => {
+              setStatus("Conectando ao vivo…");
+              setLiveRestart((revision) => revision + 1);
+            }}>Voltar ao vivo</button>
           )}
           {preview ? (
             <button className="primary" onClick={onFullscreen}>

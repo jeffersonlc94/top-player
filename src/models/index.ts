@@ -74,6 +74,7 @@ export interface Source {
   allowHttp: boolean;
   interval: number;
   expiresAt?: number | null;
+  expirationCheckedAt?: number;
   updated?: number;
   classificationVersion?: number;
   catalogRevision?: number;
@@ -122,6 +123,8 @@ export const subtitleDefaults: SubtitleStyle = {
   position: "bottom",
 };
 export interface Settings {
+  parentalPin?: string;
+  parentalFolders?: string[];
   probeLanguages: boolean;
   homeHighlightsSeconds: number;
   audioLanguage: string;

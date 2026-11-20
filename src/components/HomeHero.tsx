@@ -59,17 +59,11 @@ export function HomeHero({
         </div>
       )}
       <div className="hero-content">
-        <span className="eyebrow">
-          {featured
-            ? "DESTAQUE DA SUA BIBLIOTECA"
-            : "FEITO PARA SUA TELA GRANDE"}
-        </span>
+        {featured && <span className="eyebrow">DESTAQUE</span>}
         <h1>
           {featured?.title || (
             <>
-              Seu conteúdo.
-              <br />
-              <em>O seu play.</em>
+              Adicionar lista IPTV
             </>
           )}
         </h1>
@@ -80,7 +74,7 @@ export function HomeHero({
               ? featured.metadataSource === "provider"
                 ? "Sinopse indisponível na fonte."
                 : "Carregando sinopse da fonte…"
-              : "Canais, filmes e séries reunidos em uma experiência que é sua.")}
+              : "Cadastre uma lista para acessar canais, filmes e séries.")}
         </p>
         <div className="actions">
           <button
