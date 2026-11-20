@@ -7,7 +7,7 @@ export function parentalFolder(item: Pick<Media, "sourceId" | "kind" | "category
   return item.categoryKey || categoryKey(item.sourceId, item.kind, item.categoryId || item.category);
 }
 export function contentLocked(item: Media, settings: Settings, access: { unlocked: boolean; folders: string[] }) {
-  if (!settings.parentalPin || access.unlocked) return false;
+  if (!settings.parentalPin || settings.parentalEnabled === false || access.unlocked) return false;
   const key = parentalFolder(item);
   const configured = settings.parentalFolders !== undefined && (item.kind === "movie" || item.kind === "series");
   return !access.folders.includes(key) &&

@@ -42,6 +42,7 @@ describe("controle dos pais", () => {
     expect(contentLocked({ ...item, kind: "series" }, settings, access)).toBe(false);
     expect(contentLocked({ ...item, sourceId: "b" }, settings, access)).toBe(false);
     expect(contentLocked(item, { ...settings, parentalFolders: [] }, access)).toBe(false);
+    expect(contentLocked(item, { ...settings, parentalEnabled: false }, access)).toBe(false);
   });
   it("reconhece categorias adultas e classificação sem bloquear números de temporadas", () => {
     expect(restrictedContent({ category: "ADULTOS", title: "Canal" })).toBe(true);

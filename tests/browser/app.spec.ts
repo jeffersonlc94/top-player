@@ -834,12 +834,13 @@ test("Home alterna destaques reais e detalhes não oferecem classificação manu
   await expect(page.getByText("Classificação", { exact: true })).toHaveCount(0);
 });
 
-test("QR aponta para a TV e exige autorização; desligar encerra o acesso", async ({
+test("QR aponta para a TV e exige MAC e Device Key; desligar encerra o acesso", async ({
   page,
 }) => {
   await page.addInitScript(() => {
     const w = window as any;
     w.tvResponses = [];
+    w.webapis = { network: { getIp: () => "192.168.0.4", getMac: () => "AA:BB:CC:DD:EE:FF" } };
     w.Worker = class {
       onmessage: any;
       onerror: any;
@@ -876,10 +877,18 @@ test("QR aponta para a TV e exige autorização; desligar encerra o acesso", asy
   await expect(page.locator(".tv-network-pairing .panel-address")).toHaveText(
     "http://192.168.0.4:8791",
   );
+  await expect(page.locator(".tv-network-pairing .panel-address")).toBeInViewport({ ratio: 1 });
+  const generateQr = page.getByRole("button", { name: "Gerar novo QR Code", exact: true });
+  await generateQr.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "Redefinir Device Key", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(generateQr).toBeFocused();
   await page.evaluate(async () => {
     const { useTvNetwork } = await import("/src/lan/server.ts" as string);
+    const { deviceIdentity } = await import("/src/services/device.ts" as string);
     const w = window as any;
-    w.tvWorker.onmessage({
+    await w.tvWorker.onmessage({
       data: {
         type: "request",
         id: 1,
@@ -887,32 +896,25 @@ test("QR aponta para a TV e exige autorização; desligar encerra o acesso", asy
         path: "/api/pair",
         headers: {},
         body: JSON.stringify({
-          token: useTvNetwork.getState().invitation.token,
+          invitation: useTvNetwork.getState().invitation.token,
+          mac: deviceIdentity().mac,
+          deviceKey: deviceIdentity().pin,
         }),
       },
     });
   });
-  await expect(
-    page.getByRole("button", { name: "Autorizar celular", exact: true }),
-  ).toBeVisible();
   await expect(page.getByAltText("QR Code para acessar esta TV")).toHaveCount(
     0,
   );
-  const pending = await page.evaluate(async () => {
+  const authorized = await page.evaluate(async () => {
     const { pairing } = await import("/src/lan/server.ts" as string);
     const pair = JSON.parse(
       (window as any).tvResponses.find((r: any) => r.id === 1).body,
     );
     (window as any).testSession = pair.session;
-    return {
-      codeLength: pair.code.length,
-      authorized: pairing.authorized(pair.session),
-    };
+    return pairing.authorized(pair.session);
   });
-  expect(pending).toEqual({ codeLength: 4, authorized: false });
-  await page
-    .getByRole("button", { name: "Autorizar celular", exact: true })
-    .click();
+  expect(authorized).toBe(true);
   expect(
     await page.evaluate(async () => {
       const { pairing } = await import("/src/lan/server.ts" as string);

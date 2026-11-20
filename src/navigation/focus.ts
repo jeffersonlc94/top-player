@@ -196,7 +196,7 @@ export function installRemote(back: () => void) {
       e.preventDefault();
       return;
     }
-    const verticalGroup = active?.closest(".settings-content,.settings-tabs,.catalog-categories,.live-categories,.live-channels");
+    const verticalGroup = active?.closest(".device-management,.tv-network-pairing,.settings-content,.settings-tabs,.catalog-categories,.live-categories,.live-channels");
     const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
     if (
       ["INPUT", "TEXTAREA"].includes(active?.tagName) &&

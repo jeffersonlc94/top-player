@@ -57,9 +57,9 @@ export function TvNetworkPairing() {
       ) : origin ? (
         <>
           <p>
-            Conecte o celular ao mesmo Wi-Fi, escaneie o QR Code e informe o
-            MAC e a Device Key exibidos na TV.
+            No celular conectado ao mesmo Wi-Fi, abra o endereço ou escaneie o QR Code. Use o MAC e a Device Key desta TV.
           </p>
+          <p className="panel-address">{origin}</p>
           {image && invitation && now < invitation.expires ? (
             <img
               className="device-qr"
@@ -76,7 +76,6 @@ export function TvNetworkPairing() {
             </p>
           )}
           <button onClick={newTvInvitation}>Gerar novo QR Code</button>
-          <p className="panel-address">{origin}</p>
           <p>
             O acesso fica disponível enquanto o TOP PLAYER estiver aberto.
             Desligue esta opção para encerrar todos os acessos.

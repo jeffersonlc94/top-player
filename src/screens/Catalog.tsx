@@ -175,7 +175,7 @@ export function Catalog({
       blocked.set(item.category, folders);
     }
     return blocked;
-  }, [rawItems, sources, title, parentalSettings.parentalPin, parentalSettings.parentalFolders, parentalUnlocked, unlockedFolders]);
+  }, [rawItems, sources, title, parentalSettings.parentalPin, parentalSettings.parentalEnabled, parentalSettings.parentalFolders, parentalUnlocked, unlockedFolders]);
   const catalogLoading = useStore((s) => s.catalogLoading);
   const categories = useMemo(() => {
     const counts = new Map<string, number>();

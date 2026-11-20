@@ -47,10 +47,17 @@ test("TMDB exige token e armazenamento remove diagnósticos da interface", async
 test("Device Key troca o PIN usado pelo pareamento", async ({ page }) => {
   await openSettings(page);
   await page.getByRole("button", { name: "Dispositivo", exact: true }).click();
-  await page.getByLabel("Nova Device Key (4 números)").fill("9876");
-  await page.getByRole("button", { name: "Alterar Device Key", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("top-player:device-pin"))).toBe("9876");
-  await expect(page.locator(".device-info")).toContainText("9876");
+  const previous = await page.evaluate(() => localStorage.getItem("top-player:device-pin"));
+  await expect(page.getByLabel("Nova Device Key (4 números)")).toHaveCount(0);
+  await page.getByRole("button", { name: "Redefinir Device Key", exact: true }).click();
+  const current = await page.evaluate(() => localStorage.getItem("top-player:device-pin"));
+  expect(current).toMatch(/^\d{4}$/);
+  expect(current).not.toBe(previous);
+  await expect(page.locator(".device-info")).toContainText(current!);
+  await page.reload();
+  await page.getByRole("button", { name: "⚙ Configurações", exact: true }).click();
+  await page.getByRole("button", { name: "Dispositivo", exact: true }).click();
+  await expect(page.locator(".device-info")).toContainText(current!);
 });
 test("teste M3U não salva nem importa e Voltar fecha primeiro o cadastro", async ({ page }) => {
   let fail = false;
@@ -93,7 +100,7 @@ test("licenças completas rolam pelo controle e Voltar restaura o foco", async (
 test("controle dos pais exige PIN para liberar e desativar", async ({ page }) => {
   await openSettings(page);
   await page.getByRole("button", { name: "Controle dos pais", exact: true }).click();
-  await page.getByRole("button", { name: "Ativar controle dos pais" }).click();
+  await page.getByRole("switch", { name: "Ativar controle dos pais" }).click();
   await enterPin(page, page.getByLabel("Novo PIN (4 números)"), "1234");
   await page.getByRole("button", { name: "Salvar PIN", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Controle dos pais" })).not.toBeVisible();
@@ -118,13 +125,21 @@ test("controle dos pais exige PIN para liberar e desativar", async ({ page }) =>
   await expect(page.locator(".card")).toHaveCount(1);
   await page.getByRole("button", { name: "⚙ Configurações", exact: true }).click();
   await page.getByRole("button", { name: "Controle dos pais", exact: true }).click();
-  await page.getByRole("button", { name: "Alterar PIN do controle dos pais" }).click();
+  await page.getByRole("switch", { name: "Ativar controle dos pais" }).click();
   await enterPin(page, page.locator("dialog[open]").getByLabel("PIN atual"), "0000");
-  await page.getByRole("button", { name: "Desativar controle dos pais" }).click();
+  await page.getByRole("button", { name: "Desativar" }).click();
   await expect(page.getByRole("status").filter({ hasText: "PIN incorreto" })).toBeVisible();
   await enterPin(page, page.locator("dialog[open]").getByLabel("PIN atual"), "1234");
-  await page.getByRole("button", { name: "Desativar controle dos pais" }).click();
-  await expect(page.getByRole("button", { name: "Ativar controle dos pais" })).toBeVisible();
+  await page.getByRole("button", { name: "Desativar" }).click();
+  await expect(page.getByRole("switch", { name: "Ativar controle dos pais" })).not.toBeChecked();
+  const toggle = page.getByRole("switch", { name: "Ativar controle dos pais" });
+  await toggle.click();
+  await page.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await enterPin(page, page.locator("dialog[open]").getByLabel("PIN atual"), "1234");
+  await page.getByRole("button", { name: "Ativar", exact: true }).click();
+  await expect(toggle).toBeChecked();
 });
 
 test("Favoritos organiza canais, filmes e séries por tipo", async ({ page }) => {
@@ -225,7 +240,7 @@ test("PIN usa números na mesma janela sem abrir outro teclado", async ({ page }
   await page.addInitScript(() => Object.assign(window, { tizen: {} }));
   await openSettings(page);
   await page.getByRole("button", { name: "Controle dos pais", exact: true }).click();
-  await page.getByRole("button", { name: "Ativar controle dos pais" }).click();
+  await page.getByRole("switch", { name: "Ativar controle dos pais" }).click();
   const field = page.getByLabel("Novo PIN (4 números)");
   await field.focus();
   await page.keyboard.press("Enter");
@@ -233,6 +248,17 @@ test("PIN usa números na mesma janela sem abrir outro teclado", async ({ page }
   await expect(page.getByRole("dialog", { name: "Teclado", exact: true })).toHaveCount(0);
   await expect(page.locator("dialog[open]")).toHaveCount(1);
   await expect(keyboard.getByRole("button", { name: "7", exact: true })).toBeVisible();
+  for (const column of [["0", "1", "4", "7"], ["Apagar", "2", "5", "8"], ["Limpar", "3", "6", "9"]]) {
+    await keyboard.getByRole("button", { name: column[0], exact: true }).focus();
+    for (const digit of column.slice(1)) {
+      await page.keyboard.press("ArrowUp");
+      await expect(keyboard.getByRole("button", { name: digit, exact: true })).toBeFocused();
+    }
+    for (const digit of column.slice(0, -1).reverse()) {
+      await page.keyboard.press("ArrowDown");
+      await expect(keyboard.getByRole("button", { name: digit, exact: true })).toBeFocused();
+    }
+  }
   expect(await keyboard.evaluate((element) => {
     const box = element.getBoundingClientRect();
     return !!document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest(".parental-dialog");
@@ -242,7 +268,7 @@ test("PIN usa números na mesma janela sem abrir outro teclado", async ({ page }
   await page.screenshot({ path: test.info().outputPath("pin-inline.png") });
   await back(page);
   await expect(keyboard).not.toBeVisible();
-  await expect(page.getByRole("button", { name: "Ativar controle dos pais" })).toBeFocused();
+  await expect(page.getByRole("switch", { name: "Ativar controle dos pais" })).toBeFocused();
 });
 
 test("configurações de legenda rolam dentro do painel mantendo cabeçalho e menu", async ({ page }) => {
@@ -311,7 +337,7 @@ test("pastas bloqueadas pedem PIN sem bloquear nomes iguais de outra lista ou se
     await useStore.getState().load();
   });
   await page.getByRole("button", { name: "Controle dos pais", exact: true }).click();
-  await page.getByRole("button", { name: "Ativar controle dos pais", exact: true }).click();
+  await page.getByRole("switch", { name: "Ativar controle dos pais", exact: true }).click();
   await enterPin(page, page.getByLabel("Novo PIN (4 números)"), "1234");
   await page.getByRole("button", { name: "Salvar PIN", exact: true }).click();
   await page.getByRole("button", { name: "Escolher pastas bloqueadas" }).click();

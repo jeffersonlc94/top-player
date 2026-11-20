@@ -11,7 +11,7 @@ import { ColorPicker } from "../components/ColorPicker";
 import { ImportFile } from "../components/ImportFile";
 import { importVpnProfile, localVpnProfile } from "../vpn/localProfile";
 import { Subtitle } from "../components/Subtitle";
-import { changeDevicePin, deviceIdentity } from "../services/device";
+import { resetDevicePin, deviceIdentity } from "../services/device";
 import { formatsFor, formatLabels } from "../player/formats";
 import type { StreamFormat } from "../models";
 const TvNetworkPairing = lazy(() =>
@@ -50,7 +50,6 @@ export function SettingsScreen({
     [notice, setNotice] = useState(""),
     [estimate, setEstimate] = useState("");
   const [identity, setIdentity] = useState(deviceIdentity);
-  const [devicePin, setDevicePin] = useState("");
   const [allowedFormats, setAllowedFormats] = useState(
     new Set<StreamFormat>(["auto"]),
   );
@@ -606,7 +605,20 @@ export function SettingsScreen({
           {tab === "Dispositivo" && (
             <section className="device-section">
               <h2>Seu dispositivo</h2>
-              <div className="device-columns">
+              <div className="device-columns" onKeyDown={(event) => {
+                const target = event.target as HTMLElement;
+                if (event.key === "ArrowRight" && target.closest(".tv-network-pairing")) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.currentTarget.querySelector<HTMLButtonElement>(".device-management button")?.focus();
+                } else if (event.key === "ArrowLeft" && target.closest(".device-management")) {
+                  if (target instanceof HTMLInputElement && !target.readOnly) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const pairing = event.currentTarget.querySelector(".tv-network-pairing");
+                  (pairing?.querySelector<HTMLElement>("button") || pairing?.querySelector<HTMLElement>("input"))?.focus();
+                }
+              }}>
                 <Suspense fallback={<p>Preparando acesso pela TV…</p>}>
                   <TvNetworkPairing />
                 </Suspense>
@@ -623,20 +635,14 @@ export function SettingsScreen({
                     <dt>Device Key</dt>
                     <dd>{identity.pin}</dd>
                   </dl>
-                  <label>
-                    Nova Device Key (4 números)
-                    <input type="password" inputMode="numeric" maxLength={4} value={devicePin}
-                      onChange={(e) => setDevicePin(e.target.value.replace(/\D/g, ""))} />
-                  </label>
                   <button onClick={() => {
                     try {
-                      setIdentity(changeDevicePin(devicePin));
-                      setDevicePin("");
-                      setNotice("Device Key alterada. Conecte novamente os dispositivos usando a nova chave.");
+                      setIdentity(resetDevicePin());
+                      setNotice("Nova Device Key gerada. Conecte novamente os dispositivos usando a chave exibida acima.");
                     } catch {
-                      setNotice("Digite quatro números para a Device Key.");
+                      setNotice("Não foi possível redefinir a Device Key. Tente novamente.");
                     }
-                  }}>Alterar Device Key</button>
+                  }}>Redefinir Device Key</button>
                   <p>
                     O QR Code aponta para o endereço desta TV na rede local. O
                     computador não participa da conexão.

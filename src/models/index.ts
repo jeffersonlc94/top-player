@@ -124,6 +124,7 @@ export const subtitleDefaults: SubtitleStyle = {
 };
 export interface Settings {
   parentalPin?: string;
+  parentalEnabled?: boolean;
   parentalFolders?: string[];
   probeLanguages: boolean;
   homeHighlightsSeconds: number;

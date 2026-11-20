@@ -110,7 +110,7 @@ export function App() {
         usablePoster(item.image, item.title, sharedPosters);
       return image === projected.image ? projected : { ...projected, image };
     });
-  }, [items, sources, settings.tmdbEnabled, settings.parentalPin, settings.parentalFolders, parentalUnlocked, unlockedFolders, sharedPosters]);
+  }, [items, sources, settings.tmdbEnabled, settings.parentalPin, settings.parentalEnabled, settings.parentalFolders, parentalUnlocked, unlockedFolders, sharedPosters]);
   const movies = useMemo(
       () => visible.filter((m) => m.kind === "movie"),
       [visible],
@@ -271,11 +271,11 @@ export function App() {
     return () => document.removeEventListener("visibilitychange", lock);
   }, []);
   useEffect(() => {
-    if (!settings.parentalPin || parentalUnlocked) return;
+    if (!settings.parentalPin || settings.parentalEnabled === false || parentalUnlocked) return;
     const access = { unlocked: parentalUnlocked, folders: unlockedFolders };
     if (playing && contentLocked(playing.item, settings, access)) setPlaying(null);
     if (detail && contentLocked(detail, settings, access)) setDetail(null);
-  }, [settings.parentalPin, settings.parentalFolders, parentalUnlocked, unlockedFolders, playing?.item.id, detail?.id]);
+  }, [settings.parentalPin, settings.parentalEnabled, settings.parentalFolders, parentalUnlocked, unlockedFolders, playing?.item.id, detail?.id]);
   const returnToLive = (id: string) => {
     setLiveReturn({ id });
     setPresentation("preview");
