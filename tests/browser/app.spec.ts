@@ -504,8 +504,14 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   expect(await page.evaluate(() => (window as any).playerProbe.displayModes.at(-1)))
     .toBe("PLAYER_DISPLAY_MODE_FULL_SCREEN");
   await page.getByRole("button", { name: "Proporção de tela · Preencher" }).click();
+  await expect(page.getByRole("button", { name: "Proporção de tela · 4:3" })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).playerProbe.rects.at(-1)))
+    .toEqual([240, 0, 1440, 1080]);
+  await page.getByRole("button", { name: "Proporção de tela · 4:3" }).click();
   expect(await page.evaluate(() => (window as any).playerProbe.displayModes.at(-1)))
-    .toBe("PLAYER_DISPLAY_MODE_LETTER_BOX");
+    .toBe("PLAYER_DISPLAY_MODE_FULL_SCREEN");
+  expect(await page.evaluate(() => (window as any).playerProbe.rects.at(-1)))
+    .toEqual([0, 135, 1920, 810]);
   await page.getByRole("button", { name: "Proporção de tela · Letterbox" }).click();
   expect(await page.evaluate(() => (window as any).playerProbe.displayModes.at(-1)))
     .toBe("PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO");

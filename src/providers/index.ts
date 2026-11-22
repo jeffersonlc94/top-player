@@ -40,13 +40,14 @@ export async function importSource(s: Source, options: ImportOptions = {}) {
       },
     ];
     s.importReport = importReport(s, items, 1);
+    options.onProgress?.(100);
     return items;
   }
   const u = new URL(s.url);
   if (s.username) u.searchParams.set("username", s.username);
   if (s.password) u.searchParams.set("password", s.password);
   return parseM3U(
-    responseLines(await request(u.href, options.signal), options.signal),
+    responseLines(await request(u.href, options.signal), options.signal, options.onProgress),
     s,
     options,
   );

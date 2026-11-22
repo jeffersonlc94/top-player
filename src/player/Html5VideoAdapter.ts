@@ -1,4 +1,5 @@
-import type { PlayerAdapter, PlayerOptions } from "./PlayerAdapter";
+import type { PlayerAdapter, PlayerOptions, VideoAspect } from "./PlayerAdapter";
+import { aspectRect } from "./PlayerAdapter";
 export class Html5VideoAdapter implements PlayerAdapter {
   private selected = 0;
   private enabled = true;
@@ -31,6 +32,16 @@ export class Html5VideoAdapter implements PlayerAdapter {
   }
   play() {
     void this.video.play().catch(this.options.onError);
+  }
+  setAspect(aspect: VideoAspect) {
+    const host = this.video.parentElement;
+    const width = host?.clientWidth || 1920, height = host?.clientHeight || 1080;
+    const rect = aspectRect({ x: 0, y: 0, width, height }, aspect);
+    Object.assign(this.video.style, {
+      objectFit: aspect === "original" ? "contain" : "fill",
+      width: `${rect.width / width * 100}%`, height: `${rect.height / height * 100}%`,
+      left: `${rect.x / width * 100}%`, top: `${rect.y / height * 100}%`,
+    });
   }
   pause() {
     this.video.pause();

@@ -2,6 +2,67 @@ import { test, expect, vi } from "vitest";
 import { boundedTime, scrubStep, clock } from "../src/components/Timeline";
 import { normalizeTracks } from "../src/player/tracks";
 import { SamsungAvPlayAdapter } from "../src/player/SamsungAvPlayAdapter";
+import { Html5VideoAdapter } from "../src/player/Html5VideoAdapter";
+
+test("proporção HTML5 altera o vídeo e restaura o enquadramento", () => {
+  const video = { style: { objectFit: "" }, textTracks: {} } as HTMLVideoElement;
+  const player = new Html5VideoAdapter(video, {
+    initialBuffer: 0, resumeBuffer: 0, live: false,
+    onStatus() {}, onEnd() {}, onError() {},
+  });
+  player.setAspect("fill");
+  expect(video.style.objectFit).toBe("fill");
+  player.setAspect("fourThree");
+  expect(video.style.width).toBe("75%");
+  expect(video.style.left).toBe("12.5%");
+  player.setAspect("letterbox");
+  expect(video.style.objectFit).toBe("fill");
+  expect(video.style.height).toBe("75%");
+  expect(video.style.top).toBe("12.5%");
+  expect(video.style.width).toBe("100%");
+  player.setAspect("original");
+  expect(video.style.objectFit).toBe("contain");
+  expect(video.style.width).toBe("100%");
+  expect(video.style.left).toBe("0%");
+});
+
+test("AVPlay reaplica a proporção após preparar e redimensionar sem reabrir", async () => {
+  let state = "NONE";
+  const calls: string[] = [];
+  const api = {
+    open: vi.fn(() => { state = "IDLE"; }),
+    getState: () => state,
+    setDisplayRect: vi.fn(() => { calls.push("rect"); }),
+    setDisplayMethod: (mode: string) => calls.push(mode),
+    setListener() {},
+    prepareAsync: (ready: () => void) => { state = "READY"; ready(); },
+    play: () => { state = "PLAYING"; calls.push("play"); },
+  };
+  vi.stubGlobal("window", { webapis: { avplay: api } });
+  try {
+    const player = new SamsungAvPlayAdapter({
+      initialBuffer: 0, resumeBuffer: 0, live: false,
+      onStatus() {}, onEnd() {}, onError() {},
+    });
+    await player.open("https://example.test/movie.mp4");
+    expect(calls.slice(-3)).toEqual(["play", "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO", "rect"]);
+    player.setAspect("fill");
+    player.setRect({ x: 0, y: 0, width: 1920, height: 1080 });
+    expect(calls.slice(-2)).toEqual(["PLAYER_DISPLAY_MODE_FULL_SCREEN", "rect"]);
+    player.setAspect("fourThree");
+    expect(api.setDisplayRect).toHaveBeenLastCalledWith(240, 0, 1440, 1080);
+    player.setRect({ x: 0, y: 0, width: 960, height: 540 });
+    expect(api.setDisplayRect).toHaveBeenLastCalledWith(120, 0, 720, 540);
+    player.setAspect("original");
+    expect(api.setDisplayRect).toHaveBeenLastCalledWith(0, 0, 960, 540);
+    player.setRect({ x: 0, y: 0, width: 1920, height: 1080 });
+    player.setAspect("letterbox");
+    expect(api.setDisplayRect).toHaveBeenLastCalledWith(0, 135, 1920, 810);
+    player.setAspect("original");
+    expect(api.setDisplayRect).toHaveBeenLastCalledWith(0, 0, 1920, 1080);
+    expect(api.open).toHaveBeenCalledTimes(1);
+  } finally { vi.unstubAllGlobals(); }
+});
 test("linha do tempo limita destino e acelera sem alterar a velocidade do vídeo", () => {
   expect(boundedTime(-10, 100)).toBe(0);
   expect(boundedTime(200, 100)).toBe(100);
@@ -117,7 +178,7 @@ test("legenda ativada não usa modo silencioso que suprime texto na Samsung", ()
 test("retângulo AVPlay fica dentro da tela e falha nativa não interrompe a interface", () => {
   const setDisplayRect = vi.fn();
   vi.stubGlobal("window", {
-    webapis: { avplay: { getState: () => "PLAYING", setDisplayRect } },
+    webapis: { avplay: { getState: () => "PLAYING", setDisplayRect, setDisplayMethod() {} } },
   });
   try {
     const p = new SamsungAvPlayAdapter({

@@ -121,6 +121,59 @@ it("atualização grande mantém o catálogo publicado quando a fonte falha", as
     useStore.getState().items.filter((m) => m.sourceId === source.id),
   ).toHaveLength(30001);
   expect(useStore.getState().busy).toBe(false);
+  expect(useStore.getState().catalogUpdating).toBe(false);
+  expect(useStore.getState().reloadRequired).toBe(false);
+});
+
+it("atualização de lista existente bloqueia a interface e pede reload somente após salvar", async () => {
+  const source: Source = {
+    id: "restart", name: "Lista para atualizar", type: "m3u",
+    url: "https://media.example/list", enabled: true, kind: "movie",
+    allowHttp: false, interval: 0,
+  };
+  const old = { id: "restart:one", sourceId: source.id, externalId: "one",
+    title: "Anterior", kind: "movie" as const, category: "Filmes", added: 0 };
+  await db.sources.put(source);
+  const { replaceCatalog, loadCatalog } = await import("../src/database/db");
+  await replaceCatalog(source.id, [{ ...old }]);
+  useStore.setState({ items: [old], sources: [source], busy: false,
+    catalogLoading: false, catalogUpdating: false, reloadRequired: false });
+  vi.mocked(importSource).mockImplementationOnce(async () => {
+    expect(useStore.getState().catalogUpdating).toBe(true);
+    expect(useStore.getState().reloadRequired).toBe(false);
+    return [{ ...old, title: "Atualizado" }];
+  });
+  try {
+    await useStore.getState().refresh(source);
+    expect(useStore.getState().reloadRequired).toBe(true);
+    expect(useStore.getState().catalogUpdating).toBe(true);
+    expect(useStore.getState().busy).toBe(false);
+    expect(useStore.getState().items[0].title).toBe("Anterior");
+    expect((await loadCatalog(undefined, source.id))[0].title).toBe("Atualizado");
+    expect((await db.sources.get(source.id))?.updated).toBeGreaterThan(0);
+  } finally {
+    useStore.setState({ reloadRequired: false, catalogUpdating: false });
+  }
+});
+
+it("cancelamento libera a tela sem reiniciar ou trocar o catálogo", async () => {
+  const source: Source = { id: "cancel-update", name: "Cancelar", type: "m3u",
+    url: "https://media.example/list", enabled: true, kind: "movie", allowHttp: false, interval: 0 };
+  const item = { id: "cancel-update:one", sourceId: source.id, externalId: "one",
+    title: "Preservado", kind: "movie" as const, category: "Filmes", added: 0 };
+  useStore.setState({ items: [item], sources: [source], busy: false,
+    catalogLoading: false, catalogUpdating: false, reloadRequired: false });
+  vi.mocked(importSource).mockImplementationOnce(async (_source, options) => {
+    expect(useStore.getState().catalogUpdating).toBe(true);
+    useStore.getState().cancelImport();
+    options?.signal?.throwIfAborted();
+    return [];
+  });
+  await useStore.getState().refresh(source);
+  expect(useStore.getState().catalogUpdating).toBe(false);
+  expect(useStore.getState().reloadRequired).toBe(false);
+  expect(useStore.getState().items).toEqual([item]);
+  expect(useStore.getState().message).toContain("cancelada");
 });
 
 it("falha na gravação grande libera a importação e recupera os registros anteriores", async () => {

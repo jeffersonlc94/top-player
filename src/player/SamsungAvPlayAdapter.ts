@@ -1,4 +1,5 @@
 import type { PlayerAdapter, PlayerOptions, VideoAspect } from "./PlayerAdapter";
+import { aspectRect } from "./PlayerAdapter";
 import { trackLanguage } from "./tracks";
 export function avplay() {
   return (window as any).webapis?.avplay;
@@ -11,6 +12,7 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
   private lastTracks = 0;
   private seekCancel?: () => void;
   private rect = { x: 0, y: 0, width: 1920, height: 1080 };
+  private aspect: VideoAspect = "original";
   constructor(private options: PlayerOptions) {}
   async open(url: string, position = 0) {
     this.disposed = false;
@@ -88,6 +90,11 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
               this.api.setSilentSubtitle(true);
             } catch {}
           this.api.play();
+          try {
+            this.applyAspect();
+          } catch {
+            this.options.onStatus("Proporção indisponível neste formato");
+          }
           resolve();
         },
         () => reject(Error("Stream indisponível ou formato não suportado")),
@@ -98,11 +105,18 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     if (this.api.getState() === "PAUSED") this.api.play();
   }
   setAspect(aspect: VideoAspect) {
+    this.applyAspect(aspect);
+    this.aspect = aspect;
+  }
+  private applyAspect(aspect = this.aspect) {
     this.api.setDisplayMethod({
       original: "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO",
       fill: "PLAYER_DISPLAY_MODE_FULL_SCREEN",
-      letterbox: "PLAYER_DISPLAY_MODE_LETTER_BOX",
+      fourThree: "PLAYER_DISPLAY_MODE_FULL_SCREEN",
+      letterbox: this.options.live ? "PLAYER_DISPLAY_MODE_LETTER_BOX" : "PLAYER_DISPLAY_MODE_FULL_SCREEN",
     }[aspect]);
+    const { x, y, width, height } = aspectRect(this.rect, this.options.live ? "original" : aspect);
+    this.api.setDisplayRect(x, y, width, height);
   }
   pause() {
     if (this.api.getState() === "PLAYING") this.api.pause();
@@ -227,8 +241,9 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     if (width < 1 || height < 1) return;
     this.rect = { x, y, width, height };
     try {
-      if (this.api.getState() !== "NONE")
-        this.api.setDisplayRect(x, y, width, height);
+      if (this.api.getState() !== "NONE") {
+        this.applyAspect();
+      }
     } catch {
       /* A transient layout change must never destroy playback or the UI. */
     }

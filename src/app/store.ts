@@ -14,6 +14,7 @@ import { CLASSIFICATION_VERSION } from "../models/catalog";
 import { contentCounts } from "../providers/diagnostics";
 import { importSource } from "../providers";
 import { completeCatalogArtwork } from "../services/catalogArtwork";
+import { yieldToUI } from "../performance/tasks";
 interface State {
   categoryHints: { sourceId: string; kind: Media["kind"]; name: string }[];
   items: Media[];
@@ -29,6 +30,8 @@ interface State {
   } | null;
   cancelImport: () => void;
   catalogLoading: boolean;
+  catalogUpdating: boolean;
+  reloadRequired: boolean;
   catalogProgress?: number;
   firstImport: boolean;
   failedImport?: Source;
@@ -87,6 +90,8 @@ export const useStore = create<State>((set, get) => ({
     if (automaticImport) importController?.abort();
   },
   catalogLoading: false,
+  catalogUpdating: false,
+  reloadRequired: false,
   firstImport: false,
   busy: false,
   message: "",
@@ -153,7 +158,8 @@ export const useStore = create<State>((set, get) => ({
     }
   },
   refresh: async (s, automatic = false) => {
-    if (get().busy || get().catalogLoading) return;
+    if (get().busy || get().catalogLoading || get().reloadRequired) return;
+    const reloadAfterImport = get().items.length > 0;
     recordDiagnostic("catalog-start", { count: get().items.length, code: automatic ? "AUTO" : "MANUAL" });
     importController = new AbortController();
     automaticImport = automatic;
@@ -165,8 +171,9 @@ export const useStore = create<State>((set, get) => ({
     let received = 0;
     set({
       busy: true,
+      catalogUpdating: true,
       firstImport: !get().items.length,
-      catalogProgress: undefined,
+      catalogProgress: 0,
       failedImport: undefined,
       message: "Atualizando fonte…",
       sources: get().sources.some((x) => x.id === s.id)
@@ -174,8 +181,13 @@ export const useStore = create<State>((set, get) => ({
         : get().sources.concat(s),
     });
     try {
+      // Let the loading screen unmount catalogs and the player before downloading.
+      await yieldToUI();
       const items = await importSource(candidate, {
         signal,
+        onProgress: (percent) => set((state) => ({
+          catalogProgress: Math.max(state.catalogProgress || 0, Math.floor(percent * 0.7)),
+        })),
         onBatch: (batch) => {
           received += batch.length;
           if (performance.now() - lastBatch > 750) {
@@ -192,6 +204,7 @@ export const useStore = create<State>((set, get) => ({
       });
       imported = items;
       if (!items.length) throw Error("Catálogo vazio");
+      set({ catalogProgress: 70 });
       await completeCatalogArtwork(candidate, items, signal, (message) => set({ message }));
       signal.throwIfAborted();
       const total = items.length;
@@ -199,11 +212,12 @@ export const useStore = create<State>((set, get) => ({
       candidate.updated = candidate.catalogRevision;
       candidate.classificationVersion = CLASSIFICATION_VERSION;
       for (const item of items) item.catalogRevision = candidate.catalogRevision;
-      set({ message: "Organizando e validando catálogo…" });
+      set({ message: "Organizando e validando catálogo…", catalogProgress: 80 });
       await replaceCatalog(
         s.id,
         items,
         (done, count) => set({
+          catalogProgress: 80 + Math.floor(done / Math.max(1, count) * 15),
           message: done === count ? "Concluindo gravação do catálogo…" :
             `Preparando gravação: ${done.toLocaleString("pt-BR")} / ${count.toLocaleString("pt-BR")}`,
         }),
@@ -213,9 +227,22 @@ export const useStore = create<State>((set, get) => ({
       committed = true;
       items.length = 0;
       recordDiagnostic("catalog-saved", { count: total });
+      if (reloadAfterImport) {
+        // Reopen from disk on a fresh page instead of allocating another catalog
+        // alongside the old one on memory-constrained TVs.
+        await Promise.allSettled([...writes.values()]);
+        set((state) => ({
+          sources: state.sources.map((source) => source.id === s.id ? candidate : source),
+          reloadRequired: true,
+          catalogProgress: 100,
+          firstImport: false,
+          message: "Lista atualizada. Reiniciando o aplicativo…",
+        }));
+        return;
+      }
       const saved = await loadCatalog(undefined, s.id, (done, count) => set({
         message: `Abrindo catálogo validado: ${done} / ${count} blocos`,
-        catalogProgress: Math.floor(done / count * 100),
+        catalogProgress: 95 + Math.floor(done / Math.max(1, count) * 5),
       }));
       if (candidate.importReport) {
         candidate.importReport.stored = contentCounts(saved.filter(
@@ -258,7 +285,8 @@ export const useStore = create<State>((set, get) => ({
       automaticImport = false;
       set({
         busy: false,
-        catalogProgress: undefined,
+        catalogUpdating: get().reloadRequired,
+        catalogProgress: get().reloadRequired ? 100 : undefined,
         categoryHints: get().sources.flatMap((source) =>
           (source.categories || []).map((c) => ({
             sourceId: source.id,

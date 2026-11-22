@@ -3,21 +3,28 @@ export interface ImportOptions {
   signal?: AbortSignal;
   onBatch?: (items: Media[]) => void;
   onCategories?: (kind: Media["kind"], names: string[]) => void;
+  onProgress?: (percent: number) => void;
 }
 export async function* responseLines(
   response: Response,
   signal?: AbortSignal,
+  onProgress?: (percent: number) => void,
 ): AsyncGenerator<string> {
   if (!response.body) {
     for (const line of (await response.text()).split(/\r?\n/)) {
       signal?.throwIfAborted();
       yield line;
     }
+    onProgress?.(100);
     return;
   }
   const reader = response.body.getReader(),
     decoder = new TextDecoder();
   let pending = "";
+  let received = 0, lastPercent = -1;
+  const encoding = response.headers.get("content-encoding");
+  const total = !encoding || encoding === "identity"
+    ? Number(response.headers.get("content-length")) : 0;
   const abort = () => {
     void reader.cancel().catch(() => {});
   };
@@ -27,6 +34,9 @@ export async function* responseLines(
       signal?.throwIfAborted();
       const { done, value } = await reader.read();
       signal?.throwIfAborted();
+      received += value?.byteLength || 0;
+      const percent = done ? 100 : total > 0 ? Math.min(99, Math.floor(received / total * 100)) : 0;
+      if (percent !== lastPercent) { onProgress?.(percent); lastPercent = percent; }
       pending += decoder.decode(value, { stream: !done });
       let index;
       while ((index = pending.indexOf("\n")) >= 0) {

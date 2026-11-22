@@ -34,6 +34,9 @@ export function SourceSettings() {
   const testAbort = useRef<AbortController | null>(null);
   const editor = useRef<HTMLElement>(null);
   const feedback = useRef<HTMLParagraphElement>(null);
+  const updateDialog = useRef<HTMLDialogElement>(null);
+  const updateTrigger = useRef<HTMLButtonElement>(null);
+  const [pendingUpdate, setPendingUpdate] = useState<Source | null>(null);
   useEffect(() => {
     if (form && message) feedback.current?.scrollIntoView({ block: "nearest" });
   }, [message]);
@@ -134,7 +137,11 @@ export function SourceSettings() {
               </p>}
             </div>
             <button onClick={() => openForm(s)}>Editar</button>
-            <button disabled={busy} onClick={() => refresh(s)}>
+            <button disabled={busy} onClick={(event) => {
+              updateTrigger.current = event.currentTarget;
+              setPendingUpdate(s);
+              updateDialog.current?.showModal();
+            }}>
               Atualizar
             </button>
             {supportsMetadata(s) && <button disabled={busy || !!checkingExpiration}
@@ -376,6 +383,20 @@ export function SourceSettings() {
         </section>
       )}
       {!form && <p role="status">{message}</p>}
+      <dialog ref={updateDialog} className="modal source-update-dialog" aria-labelledby="source-update-title"
+        onClose={() => { setPendingUpdate(null); updateTrigger.current?.focus(); }}>
+        <h2 id="source-update-title">Atualizar lista IPTV?</h2>
+        <p>A atualização de {pendingUpdate?.name || "sua lista"} pode demorar alguns minutos.</p>
+        <p>Durante a atualização, aguarde na tela de carregamento. O aplicativo será recarregado ao concluir.</p>
+        <div className="actions">
+          <button type="button" autoFocus onClick={() => {
+            const source = pendingUpdate;
+            updateDialog.current?.close();
+            if (source) void refresh(source);
+          }}>Atualizar agora</button>
+          <button type="button" onClick={() => updateDialog.current?.close()}>Cancelar</button>
+        </div>
+      </dialog>
     </>
   );
 }

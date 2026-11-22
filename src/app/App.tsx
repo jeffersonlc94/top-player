@@ -50,6 +50,8 @@ export function App() {
     message,
     busy,
     catalogLoading,
+    catalogUpdating,
+    reloadRequired,
     catalogProgress,
     firstImport,
     failedImport,
@@ -66,6 +68,8 @@ export function App() {
       message: s.message,
       busy: s.busy,
       catalogLoading: s.catalogLoading,
+      catalogUpdating: s.catalogUpdating,
+      reloadRequired: s.reloadRequired,
       catalogProgress: s.catalogProgress,
       firstImport: s.firstImport,
       failedImport: s.failedImport,
@@ -204,7 +208,19 @@ export function App() {
     document.documentElement.style.setProperty("--accent", settings.accent);
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.accent, settings.theme, settingsReady]);
-  const opening = !loaded || firstImport;
+  const opening = !loaded || firstImport || catalogUpdating;
+  useEffect(() => {
+    if (catalogUpdating) {
+      setPlaying(null);
+      setDetail(null);
+      setExit(false);
+    }
+  }, [catalogUpdating]);
+  useEffect(() => {
+    if (!reloadRequired || busy) return;
+    const timer = setTimeout(() => window.location.reload(), 500);
+    return () => clearTimeout(timer);
+  }, [reloadRequired, busy]);
   useEffect(() => {
     if (opening) return;
     const check = () => {
@@ -284,6 +300,7 @@ export function App() {
     );
   };
   const back = () => {
+    if (useStore.getState().catalogUpdating) return;
     const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
     if (dialog) {
       dialog.close();
@@ -404,6 +421,7 @@ export function App() {
     return (
       <div className="startup-screen" ref={startupRef}>
         <strong>TOP PLAYER</strong>
+        {catalogUpdating && <h1>Atualizando lista IPTV</h1>}
         {!bootFailure && (!failedImport || busy) && (
           <div className="startup-progress">
             <progress aria-label="Carregamento do catálogo" max={100} value={catalogProgress} />
@@ -412,11 +430,12 @@ export function App() {
         )}
         <span role="status">{bootFailure ? "Não foi possível abrir a biblioteca local." :
           message || "Carregando sua biblioteca…"}</span>
+        {catalogUpdating && <p>Aguarde nesta tela. O aplicativo será recarregado ao concluir a atualização.</p>}
         {bootFailure && <button onClick={() => {
           setBootFailure(false);
           setBootAttempt((attempt) => attempt + 1);
         }}>Tentar novamente</button>}
-        {firstImport && busy && <button onClick={() => useStore.getState().cancelImport()}>Cancelar importação</button>}
+        {catalogUpdating && busy && !reloadRequired && <button onClick={() => useStore.getState().cancelImport()}>Cancelar importação</button>}
         {failedImport && !busy && <>
           <button onClick={() => void refresh(failedImport)}>Tentar novamente</button>
           <button onClick={() => {

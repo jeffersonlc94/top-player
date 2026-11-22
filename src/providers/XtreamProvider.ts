@@ -44,6 +44,7 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
     throw Error("Problema de autorização");
   s.expiresAt = accountExpiration(auth.user_info.exp_date);
   s.expirationCheckedAt = Date.now();
+  options.onProgress?.(5);
   const items: Media[] = [];
   s.categories = [];
   let input = 0,
@@ -75,14 +76,20 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
       s.categories.push({ id, name, kind, key: categoryKey(s.id, kind, id) });
     }
     options.onCategories?.(kind, [...new Set(names.values())]);
+    const stage = kind === "live" ? 0 : kind === "movie" ? 1 : 2;
+    options.onProgress?.(5 + stage * 30 + 5);
     const rows = await xtream(s, action, {}, options.signal);
     if (!Array.isArray(rows)) throw Error("Catálogo incompatível: " + kind);
+    options.onProgress?.(5 + stage * 30 + 10);
     const availableArtwork: { item: Media; urls: string[] }[] = [];
     let batch: Media[] = [];
+    let processed = 0;
     for (const r of rows) {
       options.signal?.throwIfAborted();
       await cooperate();
       input++;
+      if (++processed % 1000 === 0)
+        options.onProgress?.(5 + stage * 30 + 10 + Math.floor(processed / rows.length * 15));
       const rawId = kind === "series" ? r.series_id : r.stream_id;
       if (rawId == null || !String(rawId).trim()) {
         invalid++;
@@ -165,10 +172,12 @@ export async function importXtream(s: Source, options: ImportOptions = {}) {
       item.image = urls.find((url) => usablePoster(url, item.title, generic));
       await cooperate();
     }
+    options.onProgress?.(5 + (stage + 1) * 30);
   }
   s.importReport = importReport(s, items, input, invalid, duplicates, [
     ...new Set(warnings),
   ]);
+  options.onProgress?.(100);
   return items;
 }
 export async function episodes(s: Source, m: Media) {

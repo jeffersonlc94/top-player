@@ -405,7 +405,7 @@ export function Player({
         clearTimeout(timer);
         if (cancelled) return;
         updateRect();
-        if (allowAspect && aspectRef.current !== "original") {
+        if (allowAspect) {
           try {
             adapter.current.setAspect?.(aspectRef.current);
           } catch {
@@ -588,9 +588,10 @@ export function Player({
     }
   };
   const toggleAspect = () => {
-    const next = ({ original: "fill", fill: "letterbox", letterbox: "original" } as const)[aspectRef.current];
+    const next = ({ original: "fill", fill: "fourThree", fourThree: "letterbox", letterbox: "original" } as const)[aspectRef.current];
     try {
-      adapter.current?.setAspect?.(next);
+      if (!adapter.current?.setAspect) throw Error("Proporção indisponível");
+      adapter.current.setAspect(next);
       aspectRef.current = next;
       setAspect(next);
     } catch {
@@ -679,7 +680,7 @@ export function Player({
       aria-label="Reprodutor"
     >
       <object type="application/avplayer" className="av-object" />
-      <video ref={video} playsInline style={allowAspect && aspect === "fill" ? { objectFit: "fill" } : undefined} />
+      <video ref={video} playsInline />
       {item.kind !== "live" && <Subtitle
         text={caption}
         style={{ ...settings.subtitles, enabled: subtitlesEnabled }}
@@ -786,7 +787,7 @@ export function Player({
               )}
               {allowAspect && (
                 <button onClick={toggleAspect}>
-                  Proporção de tela · {{ original: "Original", fill: "Preencher", letterbox: "Letterbox" }[aspect]}
+                  Proporção de tela · {{ original: "Original", fill: "Preencher", fourThree: "4:3", letterbox: "Letterbox" }[aspect]}
                 </button>
               )}
               {upcomingEpisode && (

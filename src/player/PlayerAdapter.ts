@@ -1,4 +1,12 @@
-export type VideoAspect = "original" | "fill" | "letterbox";
+export type VideoAspect = "original" | "fill" | "fourThree" | "letterbox";
+
+export function aspectRect(rect: { x: number; y: number; width: number; height: number }, aspect: VideoAspect) {
+  if (aspect !== "fourThree" && aspect !== "letterbox") return rect;
+  const ratio = aspect === "fourThree" ? 4 / 3 : 64 / 27;
+  const width = Math.round(Math.min(rect.width, rect.height * ratio));
+  const height = Math.round(Math.min(rect.height, rect.width / ratio));
+  return { x: rect.x + Math.round((rect.width - width) / 2), y: rect.y + Math.round((rect.height - height) / 2), width, height };
+}
 
 export interface PlayerAdapter {
   open(url: string, position?: number): Promise<void>;

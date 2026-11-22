@@ -1169,6 +1169,9 @@ label.field {
 .exit-dialog {
   width: min(27rem, 85vw);
 }
+.source-update-dialog {
+  width: min(38rem, 85vw);
+}
 .exit-dialog h2 {
   margin-top: 0;
 }
