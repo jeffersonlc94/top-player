@@ -11,7 +11,6 @@ import { useShallow } from "zustand/react/shallow";
 import { startManagement } from "../services/managementClient";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "./store";
-import { isTizenTv } from "../performance/tasks";
 import { closeDiagnosticSession, recordDiagnostic } from "../performance/sessionLog";
 import { SettingsScreen } from "../screens/Settings";
 import { LiveTV } from "../screens/LiveTV";
@@ -51,7 +50,7 @@ export function App() {
     busy,
     catalogLoading,
     catalogUpdating,
-    reloadRequired,
+    catalogStage,
     catalogProgress,
     firstImport,
     failedImport,
@@ -69,7 +68,7 @@ export function App() {
       busy: s.busy,
       catalogLoading: s.catalogLoading,
       catalogUpdating: s.catalogUpdating,
-      reloadRequired: s.reloadRequired,
+      catalogStage: s.catalogStage,
       catalogProgress: s.catalogProgress,
       firstImport: s.firstImport,
       failedImport: s.failedImport,
@@ -217,11 +216,6 @@ export function App() {
     }
   }, [catalogUpdating]);
   useEffect(() => {
-    if (!reloadRequired || busy) return;
-    const timer = setTimeout(() => window.location.reload(), 500);
-    return () => clearTimeout(timer);
-  }, [reloadRequired, busy]);
-  useEffect(() => {
     if (opening) return;
     const check = () => {
       if (!document.hidden && !playingRef.current) void refreshSourceExpirations().catch(() => {});
@@ -251,18 +245,7 @@ export function App() {
       const state = useStore.getState();
       if (document.hidden || state.busy || state.catalogLoading || playingRef.current || state.firstImport ||
           Date.now() - lastNavigation.current < 3000) return;
-      const largeTvCatalog = isTizenTv() && state.items.length > 30000;
-      const source = !largeTvCatalog && state.sources.find(
-        (s) =>
-          s.enabled &&
-          s.interval > 0 &&
-          Date.now() - (attempts.get(s.id) || 0) > 300000 &&
-          Date.now() - (s.updated || 0) >= s.interval * 3600000,
-      );
-      if (source) {
-        attempts.set(source.id, Date.now());
-        void state.refresh(source, true);
-      } else {
+      {
         const epgSource = state.sources.find(
           (s) =>
             s.enabled &&
@@ -422,6 +405,7 @@ export function App() {
       <div className="startup-screen" ref={startupRef}>
         <strong>TOP PLAYER</strong>
         {catalogUpdating && <h1>Atualizando lista IPTV</h1>}
+        {catalogUpdating && <span>{catalogStage}</span>}
         {!bootFailure && (!failedImport || busy) && (
           <div className="startup-progress">
             <progress aria-label="Carregamento do catálogo" max={100} value={catalogProgress} />
@@ -430,12 +414,12 @@ export function App() {
         )}
         <span role="status">{bootFailure ? "Não foi possível abrir a biblioteca local." :
           message || "Carregando sua biblioteca…"}</span>
-        {catalogUpdating && <p>Aguarde nesta tela. O aplicativo será recarregado ao concluir a atualização.</p>}
+        {catalogUpdating && <p>Aguarde nesta tela. A biblioteca será aberta ao concluir. A porcentagem indica o progresso da etapa atual.</p>}
         {bootFailure && <button onClick={() => {
           setBootFailure(false);
           setBootAttempt((attempt) => attempt + 1);
         }}>Tentar novamente</button>}
-        {catalogUpdating && busy && !reloadRequired && <button onClick={() => useStore.getState().cancelImport()}>Cancelar importação</button>}
+        {catalogUpdating && busy && !catalogStage.startsWith("4 de 4") && catalogProgress !== 100 && <button onClick={() => useStore.getState().cancelImport()}>Cancelar importação</button>}
         {failedImport && !busy && <>
           <button onClick={() => void refresh(failedImport)}>Tentar novamente</button>
           <button onClick={() => {

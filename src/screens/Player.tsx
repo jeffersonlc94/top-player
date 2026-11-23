@@ -120,7 +120,7 @@ export function Player({
   }, [supplemental.tracks, settings.probeLanguages]);
   const preview = presentation === "preview";
   const updateRect = () => {
-    const el = host.current;
+    const el = preview ? document.getElementById("live-preview-slot") : host.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
     const left = Math.max(0, r.left),
@@ -141,20 +141,26 @@ export function Player({
     document.body.classList.toggle("native-playback", native);
     document.body.classList.toggle("native-preview", native && preview);
     document.body.classList.toggle("native-fullscreen", native && !preview);
+    let frame = 0;
     const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
       if (preview) {
         const slot = document.getElementById("live-preview-slot");
         if (slot) {
           const r = slot.getBoundingClientRect();
-          setRect({
+          const next = {
             left: r.left,
             top: r.top,
             width: r.width,
             height: r.height,
-          });
+          };
+          setRect((previous) => previous.left === next.left && previous.top === next.top &&
+            previous.width === next.width && previous.height === next.height ? previous : next);
         }
       }
-      requestAnimationFrame(updateRect);
+      updateRect();
+      });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -163,6 +169,7 @@ export function Player({
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
@@ -401,6 +408,7 @@ export function Player({
           : new Html5VideoAdapter(video.current!, options);
         timer = setTimeout(() => fail("TIMEOUT"), 30000);
         recordDiagnostic("player-open", { engine: native ? "avplay" : "html5", format: identifyFormat(url) });
+        updateRect();
         await adapter.current.open(url!, resume);
         clearTimeout(timer);
         if (cancelled) return;

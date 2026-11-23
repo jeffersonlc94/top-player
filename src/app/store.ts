@@ -31,7 +31,7 @@ interface State {
   cancelImport: () => void;
   catalogLoading: boolean;
   catalogUpdating: boolean;
-  reloadRequired: boolean;
+  catalogStage: string;
   catalogProgress?: number;
   firstImport: boolean;
   failedImport?: Source;
@@ -91,7 +91,7 @@ export const useStore = create<State>((set, get) => ({
   },
   catalogLoading: false,
   catalogUpdating: false,
-  reloadRequired: false,
+  catalogStage: "",
   firstImport: false,
   busy: false,
   message: "",
@@ -158,8 +158,7 @@ export const useStore = create<State>((set, get) => ({
     }
   },
   refresh: async (s, automatic = false) => {
-    if (get().busy || get().catalogLoading || get().reloadRequired) return;
-    const reloadAfterImport = get().items.length > 0;
+    if (get().busy || get().catalogLoading) return;
     recordDiagnostic("catalog-start", { count: get().items.length, code: automatic ? "AUTO" : "MANUAL" });
     importController = new AbortController();
     automaticImport = automatic;
@@ -173,7 +172,8 @@ export const useStore = create<State>((set, get) => ({
       busy: true,
       catalogUpdating: true,
       firstImport: !get().items.length,
-      catalogProgress: 0,
+      catalogProgress: undefined,
+      catalogStage: "1 de 4 · Baixando e organizando a lista",
       failedImport: undefined,
       message: "Atualizando fonte…",
       sources: get().sources.some((x) => x.id === s.id)
@@ -185,9 +185,7 @@ export const useStore = create<State>((set, get) => ({
       await yieldToUI();
       const items = await importSource(candidate, {
         signal,
-        onProgress: (percent) => set((state) => ({
-          catalogProgress: Math.max(state.catalogProgress || 0, Math.floor(percent * 0.7)),
-        })),
+        onProgress: (percent) => set({ catalogProgress: candidate.type === "xtream" ? undefined : percent }),
         onBatch: (batch) => {
           received += batch.length;
           if (performance.now() - lastBatch > 750) {
@@ -204,7 +202,7 @@ export const useStore = create<State>((set, get) => ({
       });
       imported = items;
       if (!items.length) throw Error("Catálogo vazio");
-      set({ catalogProgress: 70 });
+      set({ catalogProgress: undefined, catalogStage: "2 de 4 · Conferindo capas" });
       await completeCatalogArtwork(candidate, items, signal, (message) => set({ message }));
       signal.throwIfAborted();
       const total = items.length;
@@ -212,12 +210,13 @@ export const useStore = create<State>((set, get) => ({
       candidate.updated = candidate.catalogRevision;
       candidate.classificationVersion = CLASSIFICATION_VERSION;
       for (const item of items) item.catalogRevision = candidate.catalogRevision;
-      set({ message: "Organizando e validando catálogo…", catalogProgress: 80 });
+      set({ message: "Organizando e validando catálogo…", catalogProgress: 0,
+        catalogStage: "3 de 4 · Salvando a lista" });
       await replaceCatalog(
         s.id,
         items,
         (done, count) => set({
-          catalogProgress: 80 + Math.floor(done / Math.max(1, count) * 15),
+          catalogProgress: Math.min(99, Math.floor(done / Math.max(1, count) * 100)),
           message: done === count ? "Concluindo gravação do catálogo…" :
             `Preparando gravação: ${done.toLocaleString("pt-BR")} / ${count.toLocaleString("pt-BR")}`,
         }),
@@ -225,25 +224,17 @@ export const useStore = create<State>((set, get) => ({
         candidate,
       );
       committed = true;
-      items.length = 0;
       recordDiagnostic("catalog-saved", { count: total });
-      if (reloadAfterImport) {
-        // Reopen from disk on a fresh page instead of allocating another catalog
-        // alongside the old one on memory-constrained TVs.
-        await Promise.allSettled([...writes.values()]);
-        set((state) => ({
-          sources: state.sources.map((source) => source.id === s.id ? candidate : source),
-          reloadRequired: true,
-          catalogProgress: 100,
-          firstImport: false,
-          message: "Lista atualizada. Reiniciando o aplicativo…",
-        }));
-        return;
-      }
+      await Promise.allSettled([...writes.values()]);
+      // Release the previous source and reuse the validated rows. Reading and
+      // decompressing the same catalog again is unnecessary after a successful save.
+      set((state) => ({ items: state.items.filter((item) => item.sourceId !== s.id),
+        catalogStage: "4 de 4 · Abrindo a biblioteca atualizada", catalogProgress: 0 }));
+      await yieldToUI();
       const saved = await loadCatalog(undefined, s.id, (done, count) => set({
         message: `Abrindo catálogo validado: ${done} / ${count} blocos`,
-        catalogProgress: 95 + Math.floor(done / Math.max(1, count) * 5),
-      }));
+        catalogProgress: Math.min(99, Math.floor(done / Math.max(1, count) * 100)),
+      }), items);
       if (candidate.importReport) {
         candidate.importReport.stored = contentCounts(saved.filter(
           (item) => item.catalogRevision === candidate.catalogRevision,
@@ -253,6 +244,8 @@ export const useStore = create<State>((set, get) => ({
           candidate.importReport.warnings.push("stored-count-mismatch");
         void db.sources.update(s.id, { importReport: candidate.importReport }).catch(() => {});
       }
+      set({ catalogProgress: 100, catalogStage: "Atualização concluída", message: `${total} itens importados` });
+      await new Promise((resolve) => setTimeout(resolve, 300));
       set((state) => ({
         items: [...state.items.filter((item) => item.sourceId !== s.id), ...saved],
         sources: state.sources.map((source) => source.id === s.id ? candidate : source),
@@ -285,8 +278,9 @@ export const useStore = create<State>((set, get) => ({
       automaticImport = false;
       set({
         busy: false,
-        catalogUpdating: get().reloadRequired,
-        catalogProgress: get().reloadRequired ? 100 : undefined,
+        catalogUpdating: false,
+        catalogStage: "",
+        catalogProgress: undefined,
         categoryHints: get().sources.flatMap((source) =>
           (source.categories || []).map((c) => ({
             sourceId: source.id,

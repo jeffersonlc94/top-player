@@ -9,7 +9,6 @@ import type { Source } from "../models";
 import { testConnection } from "../providers/testConnection";
 import { refreshSourceExpirations } from "../services/sourceExpiration";
 import { sourceExpiration, supportsMetadata } from "../services/metadata";
-import { isTizenTv } from "../performance/tasks";
 const sameAccount = (a: Source, b: Source) =>
   a.type === b.type && a.url === b.url && a.username === b.username && a.password === b.password;
 const fresh = (): Source => ({
@@ -20,10 +19,9 @@ const fresh = (): Source => ({
   enabled: true,
   kind: "live",
   allowHttp: false,
-  interval: 24,
+  interval: 0,
 });
 export function SourceSettings() {
-  const largeTvCatalog = useStore((state) => isTizenTv() && state.items.length > 30000);
   const { sources, settings, configure, refresh, load, busy, updateEpg } =
     useStore();
   const [form, setForm] = useState<Source | null>(null),
@@ -34,9 +32,6 @@ export function SourceSettings() {
   const testAbort = useRef<AbortController | null>(null);
   const editor = useRef<HTMLElement>(null);
   const feedback = useRef<HTMLParagraphElement>(null);
-  const updateDialog = useRef<HTMLDialogElement>(null);
-  const updateTrigger = useRef<HTMLButtonElement>(null);
-  const [pendingUpdate, setPendingUpdate] = useState<Source | null>(null);
   useEffect(() => {
     if (form && message) feedback.current?.scrollIntoView({ block: "nearest" });
   }, [message]);
@@ -107,7 +102,7 @@ export function SourceSettings() {
       </header>
       <section>
         <h2>Fontes de conteúdo</h2>
-        {largeTvCatalog && <p>Para atualizar esta biblioteca grande na TV, use Atualizar na fonte desejada.</p>}
+        <p>Para recarregar a biblioteca, feche o aplicativo e abra novamente.</p>
         <p>Adicione somente fontes às quais você tenha direito de acesso.</p>
         {busy && (
           <button onClick={() => useStore.getState().cancelImport()}>
@@ -137,13 +132,6 @@ export function SourceSettings() {
               </p>}
             </div>
             <button onClick={() => openForm(s)}>Editar</button>
-            <button disabled={busy} onClick={(event) => {
-              updateTrigger.current = event.currentTarget;
-              setPendingUpdate(s);
-              updateDialog.current?.showModal();
-            }}>
-              Atualizar
-            </button>
             {supportsMetadata(s) && <button disabled={busy || !!checkingExpiration}
               onClick={() => void checkExpiration(s)}>
               {checkingExpiration === s.id ? "Consultando vencimento…" : "Consultar vencimento"}
@@ -188,6 +176,8 @@ export function SourceSettings() {
                 const automatic = {
                   ...form,
                   ...sourceConfiguration(form),
+                  interval: 0,
+                  updated: saved && !sameAccount(saved, form) ? undefined : form.updated,
                   expiresAt: saved && sameAccount(saved, form) ? saved.expiresAt : undefined,
                   expirationCheckedAt: saved && sameAccount(saved, form) ? saved.expirationCheckedAt : undefined,
                   kind: classify(
@@ -199,7 +189,11 @@ export function SourceSettings() {
                 };
                 await db.sources.put(automatic);
                 setForm(null);
-                await refresh(automatic);
+                if (!saved?.updated) await refresh(automatic);
+                else {
+                  useStore.setState((state) => ({ sources: state.sources.map((source) => source.id === automatic.id ? automatic : source) }));
+                  setMessage("Alterações salvas. Feche o aplicativo e abra novamente para recarregar.");
+                }
               }, false);
             }}
           >
@@ -323,16 +317,6 @@ export function SourceSettings() {
             </fieldset>
 
             <label>
-              Atualização (horas; 0 = manual)
-              <input
-                type="number"
-                min="0"
-                max="168"
-                value={form.interval}
-                onChange={(e) => field("interval", +e.target.value)}
-              />
-            </label>
-            <label>
               <input
                 type="checkbox"
                 role="switch"
@@ -374,7 +358,7 @@ export function SourceSettings() {
               >
                 {testing ? "Testando conexão…" : "Testar conexão"}
               </button>
-              <button disabled={busy || testing}>Salvar e importar</button>
+              <button disabled={busy || testing}>{saved?.updated ? "Salvar alterações" : "Salvar e importar"}</button>
               <button type="button" onClick={() => { testAbort.current?.abort(); setForm(null); }}>
                 Cancelar
               </button>
@@ -383,20 +367,6 @@ export function SourceSettings() {
         </section>
       )}
       {!form && <p role="status">{message}</p>}
-      <dialog ref={updateDialog} className="modal source-update-dialog" aria-labelledby="source-update-title"
-        onClose={() => { setPendingUpdate(null); updateTrigger.current?.focus(); }}>
-        <h2 id="source-update-title">Atualizar lista IPTV?</h2>
-        <p>A atualização de {pendingUpdate?.name || "sua lista"} pode demorar alguns minutos.</p>
-        <p>Durante a atualização, aguarde na tela de carregamento. O aplicativo será recarregado ao concluir.</p>
-        <div className="actions">
-          <button type="button" autoFocus onClick={() => {
-            const source = pendingUpdate;
-            updateDialog.current?.close();
-            if (source) void refresh(source);
-          }}>Atualizar agora</button>
-          <button type="button" onClick={() => updateDialog.current?.close()}>Cancelar</button>
-        </div>
-      </dialog>
     </>
   );
 }

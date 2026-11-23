@@ -13,6 +13,8 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
   private seekCancel?: () => void;
   private rect = { x: 0, y: 0, width: 1920, height: 1080 };
   private aspect: VideoAspect = "original";
+  private displayMode?: string;
+  private displayRect?: string;
   constructor(private options: PlayerOptions) {}
   async open(url: string, position = 0) {
     this.disposed = false;
@@ -28,6 +30,8 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
       }
     };
     this.api.open(url);
+    this.displayMode = undefined;
+    this.displayRect = undefined;
     this.setRect(this.rect);
     this.setAspect(this.options.live ? "letterbox" : "original");
     this.api.setListener({
@@ -91,7 +95,7 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
             } catch {}
           this.api.play();
           try {
-            this.applyAspect();
+            this.applyAspect(this.aspect, true);
           } catch {
             this.options.onStatus("Proporção indisponível neste formato");
           }
@@ -108,15 +112,27 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     this.applyAspect(aspect);
     this.aspect = aspect;
   }
-  private applyAspect(aspect = this.aspect) {
-    this.api.setDisplayMethod({
+  private applyAspect(aspect = this.aspect, force = false) {
+    const mode = {
       original: "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO",
       fill: "PLAYER_DISPLAY_MODE_FULL_SCREEN",
       fourThree: "PLAYER_DISPLAY_MODE_FULL_SCREEN",
       letterbox: this.options.live ? "PLAYER_DISPLAY_MODE_LETTER_BOX" : "PLAYER_DISPLAY_MODE_FULL_SCREEN",
-    }[aspect]);
+    }[aspect];
+    if (force || mode !== this.displayMode) {
+      this.api.setDisplayMethod(mode);
+      this.displayMode = mode;
+      // A changed display method can reset the native video window.
+      this.displayRect = undefined;
+    }
+    this.applyRect(aspect);
+  }
+  private applyRect(aspect = this.aspect) {
     const { x, y, width, height } = aspectRect(this.rect, this.options.live ? "original" : aspect);
+    const key = `${x},${y},${width},${height}`;
+    if (key === this.displayRect) return;
     this.api.setDisplayRect(x, y, width, height);
+    this.displayRect = key;
   }
   pause() {
     if (this.api.getState() === "PLAYING") this.api.pause();
@@ -242,7 +258,7 @@ export class SamsungAvPlayAdapter implements PlayerAdapter {
     this.rect = { x, y, width, height };
     try {
       if (this.api.getState() !== "NONE") {
-        this.applyAspect();
+        this.applyRect();
       }
     } catch {
       /* A transient layout change must never destroy playback or the UI. */

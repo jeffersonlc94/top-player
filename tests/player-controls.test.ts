@@ -71,6 +71,28 @@ test("linha do tempo limita destino e acelera sem alterar a velocidade do vídeo
   expect(scrubStep(3500)).toBe(120000);
   expect(clock(7199000)).toBe("01:59:59");
 });
+
+test("rolar o guia não reaplica o modo nativo nem expande a prévia", () => {
+  const setDisplayMethod = vi.fn(), setDisplayRect = vi.fn();
+  vi.stubGlobal("window", { webapis: { avplay: {
+    getState: () => "PLAYING", setDisplayMethod, setDisplayRect,
+  } } });
+  try {
+    const player = new SamsungAvPlayAdapter({ initialBuffer: 0, resumeBuffer: 0,
+      live: true, onStatus() {}, onEnd() {}, onError() {} });
+    const preview = { x: 800, y: 120, width: 640, height: 360 };
+    player.setRect(preview);
+    player.setAspect("letterbox");
+    const calls = setDisplayRect.mock.calls.length;
+    for (let i = 0; i < 100; i++) player.setRect({ ...preview });
+    expect(setDisplayMethod).toHaveBeenCalledTimes(1);
+    expect(setDisplayRect).toHaveBeenCalledTimes(calls);
+    player.setRect({ ...preview, y: 140 });
+    expect(setDisplayMethod).toHaveBeenCalledTimes(1);
+    expect(setDisplayRect).toHaveBeenLastCalledWith(800, 140, 640, 360);
+    expect(setDisplayRect.mock.calls.every(([, , width]) => width === 640)).toBe(true);
+  } finally { vi.unstubAllGlobals(); }
+});
 test("idioma indefinido não encobre metadado válido de outra propriedade", () => {
   const rows = normalizeTracks([
     {

@@ -1169,9 +1169,6 @@ label.field {
 .exit-dialog {
   width: min(27rem, 85vw);
 }
-.source-update-dialog {
-  width: min(38rem, 85vw);
-}
 .exit-dialog h2 {
   margin-top: 0;
 }
@@ -1775,6 +1772,7 @@ input[type="file"] {
   padding: 4vh 5vw;
 }
 .tv-options {
+  overscroll-behavior: contain;
   width: min(40rem, 85vw);
   max-height: 80vh;
   overflow: auto;

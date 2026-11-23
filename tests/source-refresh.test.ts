@@ -122,10 +122,9 @@ it("atualização grande mantém o catálogo publicado quando a fonte falha", as
   ).toHaveLength(30001);
   expect(useStore.getState().busy).toBe(false);
   expect(useStore.getState().catalogUpdating).toBe(false);
-  expect(useStore.getState().reloadRequired).toBe(false);
 });
 
-it("atualização de lista existente bloqueia a interface e pede reload somente após salvar", async () => {
+it("atualização reaproveita os registros salvos sem reiniciar nem descomprimir o catálogo novamente", async () => {
   const source: Source = {
     id: "restart", name: "Lista para atualizar", type: "m3u",
     url: "https://media.example/list", enabled: true, kind: "movie",
@@ -136,23 +135,28 @@ it("atualização de lista existente bloqueia a interface e pede reload somente 
   await db.sources.put(source);
   const { replaceCatalog, loadCatalog } = await import("../src/database/db");
   await replaceCatalog(source.id, [{ ...old }]);
+  await db.media.put({ ...old, favorite: true, position: 42000 });
   useStore.setState({ items: [old], sources: [source], busy: false,
-    catalogLoading: false, catalogUpdating: false, reloadRequired: false });
+    catalogLoading: false, catalogUpdating: false });
   vi.mocked(importSource).mockImplementationOnce(async () => {
     expect(useStore.getState().catalogUpdating).toBe(true);
-    expect(useStore.getState().reloadRequired).toBe(false);
     return [{ ...old, title: "Atualizado" }];
   });
+  const diskReads = vi.spyOn(db.catalog, "bulkGet");
   try {
     await useStore.getState().refresh(source);
-    expect(useStore.getState().reloadRequired).toBe(true);
-    expect(useStore.getState().catalogUpdating).toBe(true);
+    expect(diskReads).not.toHaveBeenCalled();
+    expect(useStore.getState().catalogUpdating).toBe(false);
     expect(useStore.getState().busy).toBe(false);
-    expect(useStore.getState().items[0].title).toBe("Anterior");
-    expect((await loadCatalog(undefined, source.id))[0].title).toBe("Atualizado");
+    expect(useStore.getState().items[0].title).toBe("Atualizado");
+    const persisted = await loadCatalog(undefined, source.id);
+    expect(persisted[0].title).toBe("Atualizado");
+    expect(useStore.getState().items).toEqual(persisted);
+    expect(useStore.getState().items[0]).toMatchObject({ favorite: true, position: 42000 });
     expect((await db.sources.get(source.id))?.updated).toBeGreaterThan(0);
   } finally {
-    useStore.setState({ reloadRequired: false, catalogUpdating: false });
+    diskReads.mockRestore();
+    useStore.setState({ catalogUpdating: false });
   }
 });
 
@@ -162,7 +166,7 @@ it("cancelamento libera a tela sem reiniciar ou trocar o catálogo", async () =>
   const item = { id: "cancel-update:one", sourceId: source.id, externalId: "one",
     title: "Preservado", kind: "movie" as const, category: "Filmes", added: 0 };
   useStore.setState({ items: [item], sources: [source], busy: false,
-    catalogLoading: false, catalogUpdating: false, reloadRequired: false });
+    catalogLoading: false, catalogUpdating: false });
   vi.mocked(importSource).mockImplementationOnce(async (_source, options) => {
     expect(useStore.getState().catalogUpdating).toBe(true);
     useStore.getState().cancelImport();
@@ -171,7 +175,6 @@ it("cancelamento libera a tela sem reiniciar ou trocar o catálogo", async () =>
   });
   await useStore.getState().refresh(source);
   expect(useStore.getState().catalogUpdating).toBe(false);
-  expect(useStore.getState().reloadRequired).toBe(false);
   expect(useStore.getState().items).toEqual([item]);
   expect(useStore.getState().message).toContain("cancelada");
 });

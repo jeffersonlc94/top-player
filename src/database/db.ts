@@ -134,6 +134,7 @@ export async function loadCatalog(
   onBatch?: (items: Media[], complete: boolean) => void,
   sourceId?: string,
   progress?: (done: number, total: number) => void,
+  preparedItems?: Media[],
 ) {
   const cooperate = timeSlice();
   let decodedRecords = 0;
@@ -147,7 +148,7 @@ export async function loadCatalog(
   for (const m of overlays.values())
     items.set(m.id, normalizeMedia(m, sources.get(m.sourceId)));
   if (items.size) onBatch?.([...items.values()], false);
-  const keys = await (sourceId ? db.catalog.where("sourceId").equals(sourceId) : db.catalog.toCollection()).primaryKeys();
+  const keys = preparedItems ? [] : await (sourceId ? db.catalog.where("sourceId").equals(sourceId) : db.catalog.toCollection()).primaryKeys();
   let read = 0;
   // The M3U importer appends series cards after the episode records.
   const lastChunks = new Map<string, string>();
@@ -161,16 +162,20 @@ export async function loadCatalog(
   }
   const priority = new Set(lastChunks.values());
   const orderedKeys = [...priority, ...keys.filter((key) => !priority.has(key))];
-  if (orderedKeys.length) progress?.(0, orderedKeys.length);
+  const totalChunks = preparedItems ? Math.ceil(preparedItems.length / 1500) : orderedKeys.length;
+  if (totalChunks) progress?.(0, totalChunks);
   async function* readChunks() {
+    if (preparedItems) {
+      for (let offset = 0; offset < preparedItems.length; offset += 1500)
+        yield preparedItems.slice(offset, offset + 1500);
+      return;
+    }
     for (let offset = 0; offset < orderedKeys.length; offset += 3)
-      yield* await db.catalog.bulkGet(orderedKeys.slice(offset, offset + 3));
+      for (const chunk of await db.catalog.bulkGet(orderedKeys.slice(offset, offset + 3)))
+        if (chunk) yield await measured("catalog.decode", () => decode(chunk));
   }
   for await (const chunk of readChunks()) {
-    if (!chunk) continue;
-    for (const original of await measured("catalog.decode", () =>
-      decode(chunk),
-    )) {
+    for (const original of chunk) {
       const base = normalizeMedia(original, sources.get(original.sourceId));
       const stored = overlays.get(base.id);
       const personal = stored && sameMediaType(base, normalizeMedia(stored, sources.get(base.sourceId))) &&
@@ -225,7 +230,7 @@ export async function loadCatalog(
       overlays.delete(base.id);
       if (++decodedRecords % 128 === 0) await cooperate();
     }
-    if (++read === keys.length || read % 3 === 0) progress?.(read, keys.length);
+    if (++read === totalChunks || read % 3 === 0) progress?.(read, totalChunks);
     if (
       onBatch &&
       (lastPublished === 0 || performance.now() - lastPublished > 1000)
@@ -473,7 +478,7 @@ export async function replaceCatalog(
     signal?.throwIfAborted();
     const batch = items
       .slice(offset, offset + chunkSize)
-      .map((m) => ({ ...m, added: added.get(m.id) ?? m.added }));
+      .map((m) => { m.added = added.get(m.id) ?? m.added; return { ...m }; });
     const id = prefix + Math.floor(offset / chunkSize);
     prepared.push({
       id,

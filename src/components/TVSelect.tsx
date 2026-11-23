@@ -65,7 +65,12 @@ export function TVSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
       list.current?.querySelectorAll<HTMLElement>("[role=option]");
     const activeOption = buttons?.[index];
     activeOption?.focus({ preventScroll: true });
-    activeOption?.scrollIntoView({ block: "nearest" });
+    const panel = list.current;
+    if (activeOption && panel) {
+      const optionRect = activeOption.getBoundingClientRect(), panelRect = panel.getBoundingClientRect();
+      if (optionRect.top < panelRect.top + 8) panel.scrollTop -= panelRect.top + 8 - optionRect.top;
+      else if (optionRect.bottom > panelRect.bottom - 8) panel.scrollTop += optionRect.bottom - panelRect.bottom + 8;
+    }
     const keepFocus = (event: FocusEvent) => {
       if (activeOption && event.target instanceof Node && !list.current?.contains(event.target)) {
         event.stopPropagation();
@@ -137,10 +142,12 @@ export function TVSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
                   e.stopPropagation();
                   e.preventDefault();
                   const direction = e.key === "ArrowUp" || e.shiftKey ? -1 : 1;
-                  let next = index;
+                  let next = index, cursor = index;
                   for (let n = 0; n < options.length; n++) {
-                    next = (next + direction + options.length) % options.length;
-                    if (!options[next].disabled) break;
+                    const candidate = cursor + direction;
+                    if (candidate < 0 || candidate >= options.length) break;
+                    cursor = candidate;
+                    if (!options[cursor].disabled) { next = cursor; break; }
                   }
                   setIndex(next);
                 } else if (e.key === "Enter") {

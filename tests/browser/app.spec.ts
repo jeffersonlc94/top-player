@@ -400,6 +400,29 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
   const guideBounds = await page.locator(".interactive-guide").boundingBox();
   expect(guideBounds!.y + guideBounds!.height).toBeLessThanOrEqual(1080);
   expect(await page.locator(".guide-row").count()).toBeLessThanOrEqual(8);
+  await page.evaluate(async () => {
+    const { useStore } = await import("/src/app/store.ts" as string);
+    useStore.setState({ categoryHints: Array.from({ length: 60 }, (_, i) => ({
+      sourceId: "test", kind: "live", name: `Categoria ${String(i).padStart(2, "0")}`,
+    })) });
+  });
+  const guideCategory = page.getByRole("combobox", { name: "Categoria do guia" });
+  await guideCategory.click();
+  const categoryOptions = page.getByRole("listbox", { name: "Categoria do guia" });
+  const nativeBeforeScroll = await page.evaluate(() => ({
+    modes: (window as any).playerProbe.displayModes.length,
+    rects: (window as any).playerProbe.rects.length,
+  }));
+  for (let i = 0; i < 70; i++) await page.keyboard.press("ArrowDown");
+  await expect(categoryOptions.getByRole("option").last()).toBeFocused();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");
+  await expect(categoryOptions.getByRole("option").last()).toBeFocused();
+  expect(await page.evaluate(() => ({
+    modes: (window as any).playerProbe.displayModes.length,
+    rects: (window as any).playerProbe.rects.length,
+  }))).toEqual(nativeBeforeScroll);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await page.keyboard.press("Escape");
   await page
     .getByRole("button", { name: "Lista de Canais", exact: true })
     .click();

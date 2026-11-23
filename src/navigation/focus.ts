@@ -47,12 +47,12 @@ function neighboringCard(active: HTMLElement, direction: string) {
   const column = index % columns;
   const offset = direction === "ArrowDown" ? columns :
     direction === "ArrowUp" ? -columns :
-    direction === "ArrowRight" && column < columns - 1 ? 1 :
+    direction === "ArrowRight" ? 1 :
     direction === "ArrowLeft" && column > 0 ? -1 : 0;
   if (!offset) return;
   const next = grid.children[index + offset];
   if (next instanceof HTMLButtonElement && !next.disabled) return next;
-  if (direction !== "ArrowDown") return;
+  if (direction !== "ArrowDown" && direction !== "ArrowRight") return;
   const last = grid.lastElementChild;
   if (index - column + columns < grid.children.length && last instanceof HTMLButtonElement)
     return last;
@@ -109,6 +109,7 @@ export function installRemote(back: () => void) {
     cancelAnimationFrame(focusFrame);
     focusFrame = requestAnimationFrame(() => {
       if (!el.isConnected) return;
+      if (el.closest(".tv-options")) return;
       const panel = el.closest<HTMLElement>(".fixed-settings-layout .settings-content");
       if (panel && !el.closest('dialog[open], [role="dialog"]')) {
         const controls = panel.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex="0"]');
