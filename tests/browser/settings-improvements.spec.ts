@@ -318,6 +318,18 @@ test("saída compacta e filme com progresso foca Continuar de onde parou", async
   await page.getByRole("button", { name: "▣ Filmes", exact: true }).click();
   await page.locator(".card").first().click();
   await expect(page.getByRole("button", { name: "Continuar de onde parou", exact: true })).toBeFocused();
+  for (const viewport of [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await page.getByRole("button", { name: "Continuar de onde parou", exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("button", { name: "Assistir do início", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("button", { name: "☆ Favoritar", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("button", { name: "Assistir do início", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("button", { name: "Continuar de onde parou", exact: true })).toBeFocused();
+  }
 });
 
 test("pastas bloqueadas pedem PIN sem bloquear nomes iguais de outra lista ou seção", async ({ page }) => {

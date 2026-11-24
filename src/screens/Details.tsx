@@ -350,7 +350,16 @@ export function Details({
                   <b>Elenco:</b> {latest.cast.join(", ")}
                 </p>
               )}
-              <div className="actions">
+              <div className="actions" onKeyDown={(event) => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+                const index = buttons.indexOf(event.target as HTMLButtonElement);
+                if (index < 0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const next = index + (event.key === "ArrowRight" ? 1 : -1);
+                (buttons[next] || buttons[index]).focus({ preventScroll: true });
+              }}>
                 {latest.trailer &&
                   /^https?:\/\/.*\.(mp4|m3u8|ts|mpd)(?:[?#]|$)/i.test(
                     latest.trailer,
