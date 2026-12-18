@@ -3,6 +3,7 @@ import { classify } from "../models/catalog";
 import { ImportFile } from "../components/ImportFile";
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
 import { db } from "../database/db";
 import { sourceConfiguration } from "../security/configuration";
 import type { Source } from "../models";
@@ -23,7 +24,10 @@ const fresh = (): Source => ({
 });
 export function SourceSettings() {
   const { sources, settings, configure, refresh, load, busy, updateEpg } =
-    useStore();
+    useStore(useShallow((s) => ({
+      sources: s.sources, settings: s.settings, configure: s.configure, refresh: s.refresh,
+      load: s.load, busy: s.busy, updateEpg: s.updateEpg,
+    })));
   const [form, setForm] = useState<Source | null>(null),
     [message, setMessage] = useState(""),
     [testing, setTesting] = useState(false),

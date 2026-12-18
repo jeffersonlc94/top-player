@@ -98,7 +98,15 @@ export function App() {
   const previous = useRef<HTMLElement | null>(null),
     liveRows = useRef<Media[]>([]),
     navRef = useRef<HTMLElement | null>(null);
-  const sharedPosters = useMemo(() => sharedPosterUrls(items), [items]);
+  // Mantém o mesmo Set enquanto o conteúdo não muda, para não invalidar as projeções a cada favorito.
+  const sharedPostersRef = useRef<ReadonlySet<string>>(new Set());
+  const sharedPosters = useMemo(() => {
+    const next = sharedPosterUrls(items), previous = sharedPostersRef.current;
+    if (next.size === previous.size && [...next].every((url) => previous.has(url))) return previous;
+    return (sharedPostersRef.current = next);
+  }, [items]);
+  // Projeção (TMDB + capa válida) por item: só itens novos ou alterados são recalculados.
+  const projections = useMemo(() => new WeakMap<Media, Media>(), [settings.tmdbEnabled, sharedPosters]);
   const parentalUnlocked = useParentalAccess((state) => state.unlocked);
   const unlockedFolders = useParentalAccess((state) => state.folders);
   const visible = useMemo(() => {
@@ -107,13 +115,18 @@ export function App() {
       (m) => enabled.has(m.sourceId) && !(m.kind === "live" && !m.url) &&
         !contentLocked(m, settings, { unlocked: parentalUnlocked, folders: unlockedFolders }),
     ).map((item) => {
-      const projected = withTmdb(item, settings.tmdbEnabled);
-      if (projected.kind !== "movie" && projected.kind !== "series") return projected;
-      const image = usablePoster(projected.image, projected.title, sharedPosters) ||
-        usablePoster(item.image, item.title, sharedPosters);
-      return image === projected.image ? projected : { ...projected, image };
+      const cached = projections.get(item);
+      if (cached) return cached;
+      let projected = withTmdb(item, settings.tmdbEnabled);
+      if (projected.kind === "movie" || projected.kind === "series") {
+        const image = usablePoster(projected.image, projected.title, sharedPosters) ||
+          usablePoster(item.image, item.title, sharedPosters);
+        if (image !== projected.image) projected = { ...projected, image };
+      }
+      projections.set(item, projected);
+      return projected;
     });
-  }, [items, sources, settings.tmdbEnabled, settings.parentalPin, settings.parentalEnabled, settings.parentalFolders, parentalUnlocked, unlockedFolders, sharedPosters]);
+  }, [items, sources, projections, settings.tmdbEnabled, settings.parentalPin, settings.parentalEnabled, settings.parentalFolders, parentalUnlocked, unlockedFolders, sharedPosters]);
   const movies = useMemo(
       () => visible.filter((m) => m.kind === "movie"),
       [visible],
@@ -347,6 +360,8 @@ export function App() {
       return;
     }
     useStore.getState().pauseBackgroundImport();
+    // Para o "próximo episódio" funcionar mesmo vindo de "Continuar assistindo".
+    if (m.kind === "series" && m.episode) void useStore.getState().ensureEpisodes(m).catch(() => {});
     previous.current = document.activeElement as HTMLElement;
     setPresentation(preview ? "preview" : "fullscreen");
     setPlaying({ item: m, startAt });

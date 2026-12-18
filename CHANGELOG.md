@@ -119,3 +119,14 @@ Verificações nativas: seis movimentos do marcador preservaram a posição de r
 Em Configurações → Player → Identificar idiomas diretamente na TV, o TOP PLAYER usa os idiomas do AVPlay e consulta os cabeçalhos de MKV/WebM ou MP4/MOV pela própria TV quando falta um idioma. A leitura é limitada a até dois trechos de 256 KiB e depende de a fonte permitir o acesso ao arquivo pela TV.
 
 A associação verifica a duração, a quantidade de faixas por tipo e os metadados disponíveis. Um idioma só é aplicado se houver uma associação única ou se todos os candidatos possíveis concordarem. O número da faixa continua sendo o índice do AVPlay.
+
+## Versão 1.11.0
+
+As versões 1.6 a 1.10 estão registradas em `docs/` (por exemplo, `docs/epg-guide-1.9.0.md` e `docs/content-separation-1.10.0.md`). A partir desta versão, o número vem só do `package.json`: o app, o painel web e o `config.xml` empacotado o leem dali.
+
+- **Classificação indicativa:** selo colorido (L, 10, 12, 14, 16, 18) na sinopse. A classificação vem da lista ou do TMDB (Brasil e, na falta dela, EUA, convertida para a escala brasileira). Quando a lista informa o `tmdb_id`, ele é usado direto, sem busca por título.
+- **Controle dos pais:** conteúdo classificado como 18 (inclusive pelo TMDB) é bloqueado mesmo fora das pastas escolhidas. O bloqueio após 5 PINs errados fica salvo no aparelho e a espera dobra a cada nova sequência de erros, até 60 minutos.
+- **Acesso pela rede:** Device Key com 8 caracteres no lugar de 4 dígitos. Ao conectar com a versão nova, a TV gera uma chave nova. A API não devolve mais senhas de listas, nem dentro da URL.
+- **Desempenho:** busca de itens por índice, telas que assinam só os dados que usam e projeções de catálogo reaproveitadas entre alterações. O guia em memória prioriza os programas atuais. O servidor de rede consulta conexões a cada 250 ms quando está ocioso.
+- **Abertura mais rápida (medida na TV, 211 mil itens):** de 46–47 s para 4 s. Os episódios (90% do catálogo) ficam em blocos próprios, achados pela série, e só são lidos ao abrir a série (cerca de 2 s na primeira vez) ou ao tocar um episódio. A capa conferida passou para dentro do catálogo, o que eliminou 19 mil registros pessoais duplicados. Catálogos antigos são convertidos sozinhos, em segundo plano, na primeira abertura.
+- **Qualidade:** ESLint com regras dos hooks do React (`npm run lint`) e CI no GitHub rodando lint, testes e build.

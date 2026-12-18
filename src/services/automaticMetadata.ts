@@ -8,6 +8,8 @@ export async function tmdbMetadata(
   settings: Settings,
   signal: AbortSignal,
 ) {
+  if (item.providerTmdbId && !item.episode)
+    return tmdbDetails(item.providerTmdbId, item.kind === "series" ? "tv" : "movie", settings, signal);
   const results = await searchMetadata(item, settings, signal);
   const match = matchTmdbTitle(results, item);
   return match && tmdbDetails(match.id, match.type, settings, signal);

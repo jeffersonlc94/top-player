@@ -17,7 +17,9 @@ export function providerMetadata(info: any): Partial<Media> {
   const rating = Number(
     info.rating_5based ? Number(info.rating_5based) * 2 : info.rating,
   );
+  const tmdbId = Number(info.tmdb_id || info.tmdb);
   return {
+    providerTmdbId: Number.isSafeInteger(tmdbId) && tmdbId > 0 ? tmdbId : undefined,
     description: text(info.plot || info.description),
     trailer: /^https?:\/\//i.test(
       String(info.trailer || info.youtube_trailer || ""),
@@ -30,7 +32,7 @@ export function providerMetadata(info: any): Partial<Media> {
     genre: text(info.genre),
     cast: array(info.cast || info.actors),
     director: text(info.director),
-    ageRating: text(info.age_rating || info.mpaa_rating),
+    ageRating: text(info.age_rating || info.mpaa_rating || info.age || info.certification || info.classification),
     rating:
       Number.isFinite(rating) && rating > 0 && rating <= 10
         ? rating
@@ -283,6 +285,7 @@ export async function sourceMetadata(
   }
   return {
     ...providerMetadata(info),
+    ...(item.episode ? { providerTmdbId: undefined } : {}),
     image: currentCover ? undefined :
       acceptCover(
         info.cover,
@@ -378,7 +381,7 @@ export async function tmdbDetails(
 ): Promise<NonNullable<Media["tmdb"]>> {
   if (!Number.isSafeInteger(id) || id < 1) throw Error();
   const response = await fetch(
-    `https://api.themoviedb.org/3/${type}/${id}?language=pt-BR&append_to_response=credits`,
+    `https://api.themoviedb.org/3/${type}/${id}?language=pt-BR&append_to_response=credits,${type === "movie" ? "release_dates" : "content_ratings"}`,
     {
       headers: { Authorization: `Bearer ${settings.tmdbToken.trim()}` },
       signal,
@@ -400,7 +403,26 @@ export async function tmdbDetails(
     cast: (r.credits?.cast || []).slice(0, 8).map((p: any) => String(p.name)),
     director: r.credits?.crew?.find((p: any) => p.job === "Director")?.name,
     rating: Number(r.vote_count) > 0 ? Number(r.vote_average) : undefined,
+    // "" registra que o TMDB foi consultado e não tem classificação.
+    ageRating: tmdbCertification(r, type) || "",
+    ageRatingVersion: TMDB_AGE_RATING_VERSION,
   };
+}
+
+export const TMDB_AGE_RATING_VERSION = 2;
+
+/** Classificação do Brasil; na falta dela, a dos EUA (convertida na exibição). */
+function tmdbCertification(r: any, type: "movie" | "tv") {
+  const list = type === "movie" ? r.release_dates?.results : r.content_ratings?.results;
+  const results: any[] = Array.isArray(list) ? list : [];
+  const certification = (country: string) => {
+    const entry = results.find((e) => e?.iso_3166_1 === country);
+    if (!entry) return;
+    if (type === "tv") return text(entry.rating)?.trim() || undefined;
+    const dates: any[] = Array.isArray(entry.release_dates) ? entry.release_dates : [];
+    return dates.map((d) => text(d?.certification)?.trim()).find(Boolean);
+  };
+  return certification("BR") || certification("US");
 }
 
 export async function tmdbSeasonImages(

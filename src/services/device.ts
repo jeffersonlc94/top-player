@@ -1,9 +1,24 @@
+// Sem 0/O, 1/I/L: fáceis de confundir ao digitar no celular.
+const KEY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const DEVICE_KEY = /^[A-HJKMNP-Z2-9]{8}$/;
 function randomDevicePin(previous = "") {
   let pin: string;
   do {
-    pin = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
+    // 256 % 31 != 0: descarta bytes acima de 247 para não enviesar a distribuição.
+    pin = "";
+    while (pin.length < 8) {
+      const byte = crypto.getRandomValues(new Uint8Array(1))[0];
+      if (byte < 248) pin += KEY_ALPHABET[byte % KEY_ALPHABET.length];
+    }
   } while (pin === previous);
   return pin;
+}
+/** Normaliza o que foi digitado: ignora espaços, hífens e caixa. */
+export function normalizeDeviceKey(value: unknown) {
+  return typeof value === "string" ? value.replace(/[\s-]/g, "").toUpperCase() : "";
+}
+export function formatDeviceKey(key: string) {
+  return key.length === 8 ? key.slice(0, 4) + "-" + key.slice(4) : key;
 }
 export function deviceIdentity() {
   let id = localStorage.getItem("top-player:device-id"),
@@ -26,7 +41,7 @@ export function deviceIdentity() {
     mac = (window as any).webapis?.network?.getMac() || "";
   } catch {}
   let pin = localStorage.getItem("top-player:device-pin");
-  if (!pin || !/^\d{4}$/.test(pin)) {
+  if (!pin || !DEVICE_KEY.test(pin)) {
     pin = randomDevicePin();
     localStorage.setItem("top-player:device-pin", pin);
   }

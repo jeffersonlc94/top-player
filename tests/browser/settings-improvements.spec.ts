@@ -51,13 +51,13 @@ test("Device Key troca o PIN usado pelo pareamento", async ({ page }) => {
   await expect(page.getByLabel("Nova Device Key (4 números)")).toHaveCount(0);
   await page.getByRole("button", { name: "Redefinir Device Key", exact: true }).click();
   const current = await page.evaluate(() => localStorage.getItem("top-player:device-pin"));
-  expect(current).toMatch(/^\d{4}$/);
+  expect(current).toMatch(/^[A-HJKMNP-Z2-9]{8}$/);
   expect(current).not.toBe(previous);
-  await expect(page.locator(".device-info")).toContainText(current!);
+  await expect(page.locator(".device-info")).toContainText(current!.slice(0, 4) + "-" + current!.slice(4));
   await page.reload();
   await page.getByRole("button", { name: "⚙ Configurações", exact: true }).click();
   await page.getByRole("button", { name: "Dispositivo", exact: true }).click();
-  await expect(page.locator(".device-info")).toContainText(current!);
+  await expect(page.locator(".device-info")).toContainText(current!.slice(0, 4) + "-" + current!.slice(4));
 });
 test("teste M3U não salva nem importa e Voltar fecha primeiro o cadastro", async ({ page }) => {
   let fail = false;

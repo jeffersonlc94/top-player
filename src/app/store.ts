@@ -1,7 +1,7 @@
 import { importEpg } from "../epg/refresh";
 import { recordDiagnostic } from "../performance/sessionLog";
 import { create } from "zustand";
-import { db, replaceCatalog, loadCatalog } from "../database/db";
+import { db, replaceCatalog, loadCatalog, loadEpisodes, rechunkCatalog, seriesKeysFor, isEpisodeChunk, foldArtworkOverlays } from "../database/db";
 import {
   defaults,
   subtitleDefaults,
@@ -11,6 +11,7 @@ import {
   type Programme,
 } from "../models";
 import { CLASSIFICATION_VERSION } from "../models/catalog";
+import { itemById, replaceItem } from "./itemIndex";
 import { contentCounts } from "../providers/diagnostics";
 import { importSource } from "../providers";
 import { completeCatalogArtwork } from "../services/catalogArtwork";
@@ -51,6 +52,55 @@ interface State {
   ) => Promise<void>;
   configure: (s: Partial<Settings>) => Promise<void>;
   updateEpg: (s: Source) => Promise<void>;
+  /** Garante na memória os episódios da série (ou da série do episódio) informada. */
+  ensureEpisodes: (m: Media) => Promise<void>;
+}
+/** Manutenção em segundo plano depois da abertura: formato dos blocos e registros de capa. */
+async function maintainCatalog(items: Media[]) {
+  await migrateCatalogLayout(items);
+  const state = useStore.getState();
+  if (state.busy || state.catalogLoading) return;
+  try {
+    const count = await foldArtworkOverlays();
+    if (count) recordDiagnostic("catalog-artwork-folded", { count });
+  } catch {
+    recordDiagnostic("catalog-layout-failed");
+  }
+}
+// Séries cujos episódios já estão na memória, e cargas em andamento.
+const loadedSeries = new Set<string>();
+const pendingSeries = new Map<string, Promise<void>>();
+function markLoaded(items: Media[]) {
+  for (const item of items)
+    if (item.kind === "series" && item.episode) for (const key of seriesKeysFor(item)) loadedSeries.add(key);
+}
+/**
+ * Catálogos gravados antes da 1.11 guardam episódios junto com os títulos e por isso
+ * eles sobem inteiros na abertura. Regrava cada fonte uma vez, em segundo plano,
+ * usando os itens que acabaram de ser carregados.
+ */
+async function migrateCatalogLayout(items: Media[]) {
+  const keys = (await db.catalog.toCollection().primaryKeys()) as string[];
+  const legacy = new Set<string>();
+  const withEpisodeChunks = new Set<string>();
+  for (const key of keys) {
+    const sourceId = key.slice(0, key.lastIndexOf(":"));
+    (isEpisodeChunk(key) ? withEpisodeChunks : legacy).add(sourceId);
+  }
+  for (const sourceId of legacy) {
+    if (withEpisodeChunks.has(sourceId)) continue;
+    const rows = items.filter((item) => item.sourceId === sourceId);
+    // Sem episódios na memória não há o que separar (e regravar apagaria dados).
+    if (!rows.some((item) => item.kind === "series" && item.episode)) continue;
+    const state = useStore.getState();
+    if (state.busy || state.catalogLoading) return;
+    try {
+      await rechunkCatalog(sourceId, rows);
+      recordDiagnostic("catalog-layout-migrated", { count: rows.length });
+    } catch {
+      recordDiagnostic("catalog-layout-failed");
+    }
+  }
 }
 let importController: AbortController | undefined;
 let automaticImport = false;
@@ -62,7 +112,7 @@ function persistMedia(m: Media, p: Partial<Media>) {
     .then(() => db.transaction("rw", db.media, async () => {
       const previous = await db.media.get(m.id);
       const original = m.tmdb
-        ? useStore.getState().items.find((item) => item.id === m.id) || m
+        ? itemById(useStore.getState().items, m.id) || m
         : m;
       const next = { ...original, ...previous, ...p };
       await db.media.put(next);
@@ -98,7 +148,7 @@ export const useStore = create<State>((set, get) => ({
   load: async () => {
     const [sources, epg, settings] = await Promise.all([
       db.sources.toArray(),
-      db.epg.limit(4000).toArray(),
+      db.epg.where("end").above(Date.now() - 3600000).limit(4000).toArray(),
       db.settings.get("main"),
     ]);
     const stored = settings?.value;
@@ -139,6 +189,9 @@ export const useStore = create<State>((set, get) => ({
         catalogProgress: Math.floor(done / total * 100),
       }));
       recordDiagnostic("catalog-read-done", { count: items.length, seconds: Math.round((Date.now() - started) / 1000) });
+      loadedSeries.clear();
+      markLoaded(items);
+      setTimeout(() => void maintainCatalog(items), 5000);
       set({
         items,
         categoryHints: sources.flatMap((s) =>
@@ -246,6 +299,7 @@ export const useStore = create<State>((set, get) => ({
       }
       set({ catalogProgress: 100, catalogStage: "Atualização concluída", message: `${total} itens importados` });
       await new Promise((resolve) => setTimeout(resolve, 300));
+      markLoaded(saved);
       set((state) => ({
         items: [...state.items.filter((item) => item.sourceId !== s.id), ...saved],
         sources: state.sources.map((source) => source.id === s.id ? candidate : source),
@@ -298,7 +352,7 @@ export const useStore = create<State>((set, get) => ({
       const count = await importEpg(source);
       set({
         sources: await db.sources.toArray(),
-        epg: await db.epg.limit(4000).toArray(),
+        epg: await db.epg.where("end").above(Date.now() - 3600000).limit(4000).toArray(),
         message: `${count} programas de EPG importados`,
       });
     } catch {
@@ -310,19 +364,44 @@ export const useStore = create<State>((set, get) => ({
       set({ busy: false });
     }
   },
+  ensureEpisodes: async (m) => {
+    if (m.kind !== "series") return;
+    const keys = seriesKeysFor(m);
+    const missing = keys.filter((key) => !loadedSeries.has(key));
+    if (!missing.length) return;
+    const id = missing.join("\n");
+    const running = pendingSeries.get(id);
+    if (running) return running;
+    const task = (async () => {
+      const { items: episodes, loadedKeys } = await loadEpisodes(missing);
+      missing.forEach((key) => loadedSeries.add(key));
+      loadedKeys.forEach((key) => loadedSeries.add(key));
+      if (!episodes.length) return;
+      set((state) => {
+        const fresh = new Map(episodes.map((item) => [item.id, item]));
+        const items = state.items.map((item) => {
+          const next = fresh.get(item.id);
+          if (!next) return item;
+          fresh.delete(item.id);
+          return next;
+        });
+        return { items: fresh.size ? items.concat([...fresh.values()]) : items };
+      });
+    })().finally(() => pendingSeries.delete(id));
+    pendingSeries.set(id, task);
+    return task;
+  },
   patch: async (m, p) => {
     const next = await persistMedia(m, {
       ...p,
       ...(p.kind ? { customized: true } : {}),
     });
-    set({
-      items: get().items.map((i) => (i.id === m.id ? next : i)),
-    });
+    set({ items: replaceItem(get().items, next) });
   },
   saveProgress: async (m, p, publish = false) => {
     const next = await persistMedia(m, p);
     if (publish)
-      set({ items: get().items.map((i) => (i.id === m.id ? next : i)) });
+      set({ items: replaceItem(get().items, next) });
   },
   enrich: async (changes) => {
     const wanted = new Set(changes.map(({ item }) => item.id));

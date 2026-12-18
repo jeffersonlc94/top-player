@@ -4,7 +4,7 @@ type EventKind =
   | "app-start" | "app-exit" | "previous-session-interrupted"
   | "ui-stall" | "script-error" | "rejected-promise"
   | "catalog-start" | "catalog-saved" | "catalog-error"
-  | "catalog-read-start" | "catalog-read-done"
+  | "catalog-read-start" | "catalog-read-done" | "catalog-layout-migrated" | "catalog-layout-failed" | "catalog-artwork-folded"
   | "player-open" | "player-error" | "player-fallback";
 type Context = { count?: number; seconds?: number; engine?: "avplay" | "html5"; format?: string; code?: string };
 type Entry = { time: string; event: EventKind } & Context;

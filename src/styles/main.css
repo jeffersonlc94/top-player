@@ -1004,6 +1004,27 @@ label.field {
   color: #fff;
   font-weight: 700;
 }
+.age-rating {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.1em;
+  height: 2.1em;
+  padding: 0 0.3em;
+  margin-right: 0.6em;
+  border-radius: 0.35em;
+  font-weight: 900;
+  line-height: 1;
+  vertical-align: middle;
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+.age-rating-L { background: #0c9447; }
+.age-rating-10 { background: #0f7dc2; }
+.age-rating-12 { background: #f8c411; color: #111; }
+.age-rating-14 { background: #e67824; }
+.age-rating-16 { background: #db2827; }
+.age-rating-18 { background: #111; }
 .modal section {
   border-top: 1px solid #555563;
   padding-top: 1.2rem;

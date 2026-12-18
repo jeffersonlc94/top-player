@@ -11,7 +11,8 @@ import { ColorPicker } from "../components/ColorPicker";
 import { ImportFile } from "../components/ImportFile";
 import { importVpnProfile, localVpnProfile } from "../vpn/localProfile";
 import { Subtitle } from "../components/Subtitle";
-import { resetDevicePin, deviceIdentity } from "../services/device";
+import { useShallow } from "zustand/react/shallow";
+import { resetDevicePin, deviceIdentity, formatDeviceKey } from "../services/device";
 import { formatsFor, formatLabels } from "../player/formats";
 import type { StreamFormat } from "../models";
 const TvNetworkPairing = lazy(() =>
@@ -43,7 +44,10 @@ export function SettingsScreen({
     configure,
     load,
     vpnProfile,
-  } = useStore();
+  } = useStore(useShallow((s) => ({
+    settings: s.settings, sources: s.sources, items: s.items, configure: s.configure,
+    load: s.load, vpnProfile: s.vpnProfile,
+  })));
   const [tab, setTab] = useState<string | null>(
       initialTab === "Geral" ? null : initialTab,
     ),
@@ -633,7 +637,7 @@ export function SettingsScreen({
                     <dt>Identificador</dt>
                     <dd>{identity.id}</dd>
                     <dt>Device Key</dt>
-                    <dd>{identity.pin}</dd>
+                    <dd>{formatDeviceKey(identity.pin)}</dd>
                   </dl>
                   <button onClick={() => {
                     try {
@@ -759,7 +763,7 @@ export function SettingsScreen({
           )}
           {tab === "Sobre" && (
             <section>
-              <h2>TOP PLAYER 1.10.0</h2>
+              <h2>TOP PLAYER {__APP_VERSION__}</h2>
               <p>Desenvolvido por Jefferson Leite Costa.</p>
               <h3>Aviso sobre conteúdo</h3>
               <p><strong>O TOP PLAYER não vende assinaturas de TV nem fornece canais, listas IPTV ou vídeos.</strong></p>

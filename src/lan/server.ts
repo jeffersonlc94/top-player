@@ -2,11 +2,12 @@ import { create } from "zustand";
 import { useEffect } from "react";
 import { useStore } from "../app/store";
 import { db } from "../database/db";
-import { deviceIdentity } from "../services/device";
+import { deviceIdentity, normalizeDeviceKey } from "../services/device";
 import { sourceConfiguration } from "../security/configuration";
 import { importVpnProfile, localVpnProfile } from "../vpn/localProfile";
 import { TvPairing } from "./pairing";
 import { normalizeMac } from "./mac";
+import { maskUrlPassword, restoreUrlPassword } from "./secrets";
 import { tvPanelPage, tvPanelScript } from "./page";
 
 export const pairing = new TvPairing();
@@ -104,7 +105,7 @@ export function useTvNetworkServer(enabled: boolean) {
           body = tvPanelScript;
           contentType = "text/javascript; charset=utf-8";
         } else if (r.method === "GET" && r.path === "/api/health") {
-          body = { app: "TOP PLAYER", version: "1.10.0", server: "tv" };
+          body = { app: "TOP PLAYER", version: __APP_VERSION__, server: "tv" };
         } else if (r.path === "/api/pair" && r.method === "POST") {
           const { mac, deviceKey, invitation } = JSON.parse(r.body);
           const tvMac = normalizeMac(identity.mac);
@@ -120,8 +121,7 @@ export function useTvNetworkServer(enabled: boolean) {
           } else if (!tvMac) {
             status = 503;
             body = { error: "A TV não disponibilizou o endereço MAC. Confira a conexão de rede da TV." };
-          } else if (normalizeMac(mac) !== tvMac || typeof deviceKey !== "string" ||
-                     deviceKey.trim() !== identity.pin) {
+          } else if (normalizeMac(mac) !== tvMac || normalizeDeviceKey(deviceKey) !== identity.pin) {
             if (invited) {
               pairing.invitation = "";
               useTvNetwork.setState({ invitation: null });
@@ -202,8 +202,9 @@ export function useTvNetworkServer(enabled: boolean) {
             status = 404;
             body = { error: "Lista não encontrada na TV." };
           } else {
+            // A senha nunca sai da TV: o painel só fica sabendo que existe uma.
             const { name, url, username, password, epg } = source;
-            body = { name, url, username, password, epg };
+            body = { name, url: maskUrlPassword(url), username, hasPassword: !!password, epg };
           }
         } else if (r.path === "/api/sources/edit" && r.method === "POST") {
           const { id, name, url, username, password, epg, clearEpg } = JSON.parse(r.body);
@@ -214,7 +215,7 @@ export function useTvNetworkServer(enabled: boolean) {
           } else {
             const previous = await db.sources.get(id);
             if (!previous) throw Error();
-            const nextUrl = url || previous.url;
+            const nextUrl = url ? restoreUrlPassword(url, previous.url) : previous.url;
             const parsed = new URL(nextUrl);
             const validated = sourceConfiguration({
               ...previous, name, url: nextUrl, allowHttp: previous.allowHttp || parsed.protocol === "http:",

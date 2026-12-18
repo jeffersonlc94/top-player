@@ -14,7 +14,7 @@ export function withTmdb(item: Media, enabled: boolean): Media {
     return item;
   const cached = projections.get(item);
   if (cached) return cached;
-  const { id: _tmdbId, ...metadata } = item.tmdb;
+  const { id: _tmdbId, ageRatingVersion: _version, ...metadata } = item.tmdb;
   const result = {
     ...item,
     ...Object.fromEntries(

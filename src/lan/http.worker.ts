@@ -3,7 +3,7 @@ const scope: any = self;
 const encoder = new TextEncoder(),
   decoder = new TextDecoder();
 let listener: number | undefined,
-  timer: ReturnType<typeof setInterval>,
+  timer: ReturnType<typeof setTimeout> | undefined,
   origin = "",
   nextConnection = 0;
 const clients = new Map<
@@ -149,7 +149,8 @@ scope.onmessage = (event: any) => {
     return;
   }
   if (data.op === "stop") {
-    clearInterval(timer);
+    clearTimeout(timer);
+    timer = undefined;
     for (const fd of clients.keys()) close(fd);
     if (listener !== undefined) close(listener);
     listener = undefined;
@@ -177,7 +178,12 @@ scope.onmessage = (event: any) => {
     );
     api.listen(listener, 8);
     origin = `http://${data.ip}:8791`;
-    timer = setInterval(tick, 50);
+    // 50 ms com conexões abertas; 250 ms ocioso, para não gastar CPU da TV à toa.
+    const loop = () => {
+      tick();
+      timer = setTimeout(loop, clients.size ? 50 : 250);
+    };
+    loop();
     scope.postMessage({ type: "ready", origin });
   } catch (e) {
     if (listener !== undefined) close(listener);

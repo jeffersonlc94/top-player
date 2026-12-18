@@ -73,7 +73,7 @@ export function startManagement() {
           items: state.items.length,
           programmes: state.epg.length,
           busy: true,
-          version: "1.10.0",
+          version: __APP_VERSION__,
         });
         if (useStore.getState().settings.managerUrl === state.settings.managerUrl)
           useStore.setState({ managerStatus: "Conectado ao painel" });
@@ -189,7 +189,7 @@ export function startManagement() {
         items: current.items.length,
         programmes: current.epg.length,
         busy: current.busy,
-        version: "1.10.0",
+        version: __APP_VERSION__,
       });
       if (useStore.getState().settings.managerUrl !== state.settings.managerUrl) return;
       if (current.managerStatus !== "Conectado ao painel")

@@ -41,7 +41,7 @@ export interface Media {
   tvgId?: string;
   metadataChecked?: number;
   artworkChecked?: number;
-  tmdb?: Pick<Media, "image" | "banner" | "description" | "year" | "genre" | "cast" | "director" | "rating"> & { id?: number };
+  tmdb?: Pick<Media, "image" | "banner" | "description" | "year" | "genre" | "cast" | "director" | "rating" | "ageRating"> & { id?: number; ageRatingVersion?: number };
   metadataSource?: "provider" | "tmdb";
   trailer?: string;
   series?: string;
@@ -53,6 +53,8 @@ export interface Media {
   banner?: string;
   genre?: string;
   ageRating?: string;
+  /** Id do TMDB informado pela própria lista (Xtream `tmdb_id`). */
+  providerTmdbId?: number;
   cast?: string[];
   director?: string;
   rating?: number;
@@ -79,6 +81,8 @@ export interface Source {
   classificationVersion?: number;
   catalogRevision?: number;
   categories?: CategoryDefinition[];
+  /** Formato dos blocos do catálogo (2 = episódios separados). */
+  catalogLayout?: number;
   importReport?: ImportReport;
   epgUpdated?: number;
   gateway?: boolean;

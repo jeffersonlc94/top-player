@@ -1,10 +1,15 @@
 import { defineConfig } from "vite";
+import { readFileSync } from "node:fs";
+
+const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { normalizeMac } from "./src/lan/mac";
 import { phonePage, phoneScript } from "./src/lan/page";
 
 export default defineConfig({
   base: "./",
+  // Versão única: vem do package.json e é usada no app, no painel e no config.xml empacotado.
+  define: { __APP_VERSION__: JSON.stringify(version) },
   build: { target: "chrome80" },
   plugins: [{
     name: "local-device-panel",
@@ -27,7 +32,7 @@ export default defineConfig({
         if (req.method === "GET" && path === "/") {
           return reply(200, phonePage
             .replace("Informe o endereço MAC exibido em Configurações → Dispositivo na TV.",
-              `Simulação local. Use o MAC ${mac} e a Device Key 1537.`)
+              `Simulação local. Use o MAC ${mac} e a Device Key ABCD-2345.`)
             .replace("<h1>TOP PLAYER • Sua TV</h1>", `<aside id="sidebar" hidden>
               <strong><span>▶</span> TOP PLAYER</strong>
               <nav aria-label="Painel"><button data-section="">Visão geral</button>
@@ -233,7 +238,7 @@ export default defineConfig({
             return reply(200, { saved: true });
           }
           if (path === "/api/pair") {
-            if (normalizeMac(data.mac) !== normalizeMac(mac) || data.deviceKey !== "1537")
+            if (normalizeMac(data.mac) !== normalizeMac(mac) || String(data.deviceKey).replace(/[\s-]/g, "").toUpperCase() !== "ABCD2345")
               return reply(403, { error: "MAC ou Device Key incorretos." });
             for (const [key, expires] of sessions) if (expires <= Date.now()) sessions.delete(key);
             const session = randomBytes(24).toString("hex");

@@ -11,6 +11,8 @@ interface CatalogChunk {
   compressed: boolean;
   count: number;
   updated: number;
+  /** Só em blocos de episódios: as séries que o bloco contém (ver seriesKeysFor). */
+  seriesKeys?: string[];
 }
 export interface EpgChunk {
   id: string;
@@ -78,6 +80,8 @@ class Database extends Dexie {
         "id,sourceId,kind,category,tvgId,lastWatched,added,[sourceId+kind+externalId],[sourceId+kind+categoryId]",
     });
     this.version(7).stores({ vpnProfiles: "id" });
+    // Episódios ficam em blocos próprios, achados pela série, e não entram na abertura do app.
+    this.version(8).stores({ catalog: "id,sourceId,updated,*seriesKeys" });
   }
 }
 export const db = new Database();
@@ -130,6 +134,225 @@ function compatibleMediaIdentity(a: Media, b: Media) {
     !(a.year && b.year && a.year !== b.year);
 }
 
+/** Chave de série usada para achar episódios: pelo id da série ou, sem ele, pelo nome + categoria. */
+export function seriesKeysFor(m: Pick<Media, "sourceId" | "id" | "kind" | "episode" | "seriesId" | "series" | "title" | "category">): string[] {
+  if (m.kind !== "series") return [];
+  const byName = `${m.sourceId}|name:${m.series || m.title}|${m.category}`;
+  if (m.episode) return [m.seriesId ? `${m.sourceId}|id:${m.seriesId}` : byName];
+  return [`${m.sourceId}|id:${m.seriesId || m.id}`, byName];
+}
+const EPISODE_CHUNK = /:e\d+$/;
+export const isEpisodeChunk = (key: string) => EPISODE_CHUNK.test(key);
+/** Versão do formato dos blocos: 2 = episódios separados dos títulos. */
+export const CATALOG_LAYOUT = 2;
+
+/**
+ * Divide o catálogo em blocos: títulos (filmes, séries, canais) de 1.500 em 1.500 e
+ * episódios agrupados por série, em blocos de até 800, para abrir uma série sem ler o resto.
+ */
+async function buildChunks(
+  sourceId: string,
+  items: Media[],
+  prepare: (m: Media) => Media,
+  progress?: (done: number, total: number) => void,
+  signal?: AbortSignal,
+) {
+  const prefix = sourceId + ":";
+  const titles: Media[] = [], episodes: Media[] = [];
+  for (const m of items) (m.kind === "series" && m.episode ? episodes : titles).push(m);
+  // Capa da série vinda do primeiro episódio com imagem, já que os episódios não sobem na abertura.
+  const covers = new Map<string, string>();
+  for (const m of episodes)
+    if (m.image) for (const key of seriesKeysFor(m)) if (!covers.has(key)) covers.set(key, m.image);
+  const key = (m: Media) => seriesKeysFor(m)[0];
+  episodes.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 :
+    (a.season || 0) - (b.season || 0) || (a.episode || 0) - (b.episode || 0));
+  const groups: { id: string; rows: Media[]; seriesKeys?: string[] }[] = [];
+  for (let offset = 0; offset < titles.length; offset += 1500)
+    groups.push({ id: prefix + Math.floor(offset / 1500), rows: titles.slice(offset, offset + 1500) });
+  let current: Media[] = [], keys = new Set<string>(), index = 0;
+  const flush = () => {
+    if (current.length) groups.push({ id: `${prefix}e${index++}`, rows: current, seriesKeys: [...keys] });
+    current = [];
+    keys = new Set();
+  };
+  for (let i = 0; i < episodes.length;) {
+    // Uma série inteira fica no mesmo bloco sempre que couber.
+    const k = key(episodes[i]);
+    let end = i;
+    while (end < episodes.length && key(episodes[end]) === k) end++;
+    if (current.length && current.length + (end - i) > 800) flush();
+    for (; i < end; i++) current.push(episodes[i]);
+    keys.add(k);
+    if (current.length >= 800) flush();
+  }
+  flush();
+  const total = items.length;
+  let done = 0;
+  const prepared: CatalogChunk[] = [];
+  for (const group of groups) {
+    signal?.throwIfAborted();
+    const batch = group.rows.map((m) => {
+      const copy = prepare(m);
+      if (copy.kind === "series" && !copy.episode && !copy.image) {
+        const cover = seriesKeysFor(copy).map((k) => covers.get(k)).find(Boolean);
+        if (cover) copy.image = cover;
+      }
+      return copy;
+    });
+    prepared.push({
+      id: group.id,
+      sourceId,
+      ...(await measured("catalog.encode", () => encode(batch))),
+      count: batch.length,
+      updated: Date.now(),
+      ...(group.seriesKeys ? { seriesKeys: group.seriesKeys } : {}),
+    });
+    done += batch.length;
+    progress?.(Math.min(done, total), total);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  return prepared;
+}
+
+/** Episódios das séries pedidas, já mesclados com favoritos e progresso. */
+export async function loadEpisodes(keys: string[]) {
+  const chunks = keys.length ? await db.catalog.where("seriesKeys").anyOf(keys).toArray() : [];
+  const unique = [...new Map(chunks.map((c) => [c.id, c])).values()];
+  const sources = new Map((await db.sources.toArray()).map((s) => [s.id, s]));
+  const rows = (await Promise.all(unique.map((chunk) => measured("catalog.episodes", () => decode(chunk))))).flat();
+  const stored = await db.media.bulkGet(rows.map((m) => m.id));
+  const empty = new Set<string>();
+  const items = rows.map((original, i) =>
+    mergeStored(normalizeMedia(original, sources.get(original.sourceId)), stored[i], sources, empty));
+  return { items, loadedKeys: unique.flatMap((chunk) => chunk.seriesKeys || []) };
+}
+
+/** Regrava o catálogo de uma fonte no formato novo, a partir dos itens já em memória. */
+export async function rechunkCatalog(sourceId: string, items: Media[]) {
+  const previous = await db.catalog.where("sourceId").equals(sourceId).primaryKeys();
+  const prepared = await buildChunks(sourceId, items, (m) => ({ ...m }));
+  const retained = new Set(prepared.map((c) => c.id));
+  await db.transaction("rw", db.catalog, db.sources, async () => {
+    await db.catalog.bulkPut(prepared);
+    await db.catalog.bulkDelete(previous.filter((id) => !retained.has(id)));
+    await db.sources.update(sourceId, { catalogLayout: CATALOG_LAYOUT });
+  });
+}
+
+/** Registro pessoal que só existe para lembrar a capa conferida, sem nada do usuário. */
+export function artworkOnly(m: Media) {
+  // favorite: false é resto de versões antigas e equivale a "não favorito".
+  return !!m.artworkChecked && m.favorite !== true && !m.position && !m.watched &&
+    !m.lastWatched && !m.customized && !m.tmdb && !m.metadataSource && !m.metadataChecked &&
+    !m.providerTmdbId && !m.episode;
+}
+
+/**
+ * Leva a capa conferida para dentro dos blocos do catálogo e apaga os registros pessoais
+ * que só existiam para isso. Cada um era uma cópia inteira do item e todos eram lidos na abertura.
+ */
+export async function foldArtworkOverlays(minimum = 200) {
+  const candidates = (await db.media.toArray()).filter(artworkOnly);
+  if (candidates.length < minimum) return 0;
+  const bySource = new Map<string, Map<string, Media>>();
+  for (const m of candidates) {
+    let rows = bySource.get(m.sourceId);
+    if (!rows) bySource.set(m.sourceId, (rows = new Map()));
+    rows.set(m.id, m);
+  }
+  let folded = 0;
+  for (const [sourceId, overlays] of bySource) {
+    const keys = ((await db.catalog.where("sourceId").equals(sourceId).primaryKeys()) as string[])
+      .filter((key) => !isEpisodeChunk(key));
+    const changed: CatalogChunk[] = [];
+    const applied: string[] = [];
+    for (const key of keys) {
+      const chunk = await db.catalog.get(key);
+      if (!chunk) continue;
+      const rows = await decode(chunk);
+      let dirty = false;
+      for (const row of rows) {
+        const overlay = overlays.get(row.id);
+        if (!overlay || row.kind !== overlay.kind) continue;
+        row.artworkChecked = overlay.artworkChecked;
+        if (overlay.image) row.image = overlay.image;
+        if (overlay.providerId) row.providerId = overlay.providerId;
+        applied.push(row.id);
+        dirty = true;
+      }
+      if (dirty) changed.push({ ...chunk, ...(await encode(rows)), updated: Date.now() });
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    if (!changed.length) continue;
+    await db.transaction("rw", db.media, db.catalog, async () => {
+      // Algo pode ter virado favorito ou progresso enquanto isso: esses continuam pessoais.
+      const current = await db.media.bulkGet(applied);
+      const removable = current.filter((m): m is Media => !!m && artworkOnly(m)).map((m) => m.id);
+      await db.catalog.bulkPut(changed);
+      await db.media.bulkDelete(removable);
+      folded += removable.length;
+    });
+  }
+  return folded;
+}
+
+/** Junta o item da lista com o registro pessoal (favorito, progresso, metadados verificados). */
+function mergeStored(
+  base: Media,
+  stored: Media | undefined,
+  sources: Map<string, Source>,
+  generic: ReadonlySet<string>,
+): Media {
+  const personal = stored && sameMediaType(base, normalizeMedia(stored, sources.get(base.sourceId))) &&
+    compatibleMediaIdentity(base, stored) ? stored : undefined;
+  const image = (base.kind === "movie" || base.kind === "series") &&
+    !usablePoster(personal?.image, base.title, generic)
+    ? usablePoster(base.image, base.title, generic) || personal?.image
+    : personal?.image;
+  return personal
+      ? {
+          ...base,
+          ...(!base.providerId && personal.providerId ? { providerId: personal.providerId } : {}),
+          ...(base.kind === "series" && !base.episode &&
+            personal.metadataSource === "provider" && /^\d+$/.test(personal.externalId)
+            ? { externalId: personal.externalId } : {}),
+          favorite: personal.favorite,
+          position: personal.position,
+          watched: personal.watched,
+          lastWatched: personal.lastWatched,
+          duration: base.duration || personal.duration,
+          url: base.url || personal.url,
+          metadataChecked: personal.metadataChecked,
+          artworkChecked: personal.artworkChecked,
+          tmdb: personal.tmdb,
+          providerTmdbId: personal.providerTmdbId,
+          metadataSource: personal.metadataSource,
+          trailer: personal.trailer || base.trailer,
+          image:
+            personal.metadataSource === "provider" ||
+            personal.artworkChecked
+              ? image || base.image
+              : base.image || image,
+          description:
+            personal.metadataSource === "provider" ||
+            personal.artworkChecked
+              ? personal.description || base.description
+              : base.description || personal.description,
+          year: base.year || personal.year,
+          banner: personal.banner || base.banner,
+          genre: personal.genre || base.genre,
+          ageRating: personal.ageRating || base.ageRating,
+          cast: personal.cast || base.cast,
+          director: personal.director || base.director,
+          rating: personal.rating ?? base.rating,
+          variants: { ...base.variants, ...personal.variants },
+          tvgId: personal.tvgId || base.tvgId,
+          ...(personal.customized ? { customized: true } : {}),
+        }
+      : base;
+}
+
 export async function loadCatalog(
   onBatch?: (items: Media[], complete: boolean) => void,
   sourceId?: string,
@@ -148,7 +371,10 @@ export async function loadCatalog(
   for (const m of overlays.values())
     items.set(m.id, normalizeMedia(m, sources.get(m.sourceId)));
   if (items.size) onBatch?.([...items.values()], false);
-  const keys = preparedItems ? [] : await (sourceId ? db.catalog.where("sourceId").equals(sourceId) : db.catalog.toCollection()).primaryKeys();
+  const keys = (preparedItems ? [] : await (sourceId ? db.catalog.where("sourceId").equals(sourceId) : db.catalog.toCollection()).primaryKeys())
+    .filter((key) => !isEpisodeChunk(key));
+  // Séries que têm episódios guardados à parte (o índice basta, sem abrir os blocos).
+  const indexedSeries = preparedItems ? [] : (await db.catalog.orderBy("seriesKeys").uniqueKeys()) as string[];
   let read = 0;
   // The M3U importer appends series cards after the episode records.
   const lastChunks = new Map<string, string>();
@@ -177,56 +403,7 @@ export async function loadCatalog(
   for await (const chunk of readChunks()) {
     for (const original of chunk) {
       const base = normalizeMedia(original, sources.get(original.sourceId));
-      const stored = overlays.get(base.id);
-      const personal = stored && sameMediaType(base, normalizeMedia(stored, sources.get(base.sourceId))) &&
-        compatibleMediaIdentity(base, stored) ? stored : undefined;
-      const image = (base.kind === "movie" || base.kind === "series") &&
-        !usablePoster(personal?.image, base.title, generic)
-        ? usablePoster(base.image, base.title, generic) || personal?.image
-        : personal?.image;
-      items.set(
-        base.id,
-        personal
-          ? {
-              ...base,
-              ...(!base.providerId && personal.providerId ? { providerId: personal.providerId } : {}),
-              ...(base.kind === "series" && !base.episode &&
-                personal.metadataSource === "provider" && /^\d+$/.test(personal.externalId)
-                ? { externalId: personal.externalId } : {}),
-              favorite: personal.favorite,
-              position: personal.position,
-              watched: personal.watched,
-              lastWatched: personal.lastWatched,
-              duration: base.duration || personal.duration,
-              url: base.url || personal.url,
-              metadataChecked: personal.metadataChecked,
-              artworkChecked: personal.artworkChecked,
-              tmdb: personal.tmdb,
-              metadataSource: personal.metadataSource,
-              trailer: personal.trailer || base.trailer,
-              image:
-                personal.metadataSource === "provider" ||
-                personal.artworkChecked
-                  ? image || base.image
-                  : base.image || image,
-              description:
-                personal.metadataSource === "provider" ||
-                personal.artworkChecked
-                  ? personal.description || base.description
-                  : base.description || personal.description,
-              year: base.year || personal.year,
-              banner: personal.banner || base.banner,
-              genre: personal.genre || base.genre,
-              ageRating: personal.ageRating || base.ageRating,
-              cast: personal.cast || base.cast,
-              director: personal.director || base.director,
-              rating: personal.rating ?? base.rating,
-              variants: { ...base.variants, ...personal.variants },
-              tvgId: personal.tvgId || base.tvgId,
-              ...(personal.customized ? { customized: true } : {}),
-            }
-          : base,
-      );
+      items.set(base.id, mergeStored(base, overlays.get(base.id), sources, generic));
       overlays.delete(base.id);
       if (++decodedRecords % 128 === 0) await cooperate();
     }
@@ -242,6 +419,10 @@ export async function loadCatalog(
   for (const m of overlays.values())
     items.set(m.id, normalizeMedia(m, sources.get(m.sourceId)));
   const seriesWithEpisodes = new Set<string>();
+  for (const key of indexedSeries) {
+    const marker = key.indexOf("|id:");
+    if (marker >= 0) seriesWithEpisodes.add(key.slice(marker + 4));
+  }
   for (const item of items.values())
     if (item.kind === "series" && item.episode && item.seriesId)
       seriesWithEpisodes.add(item.seriesId);
@@ -471,26 +652,11 @@ export async function replaceCatalog(
   const preserved = personal
     .filter((m) => !incoming.has(m.id) && !consumed.has(m.id) && userData(m))
     .concat(migrated);
-  const prepared: CatalogChunk[] = [];
-  const retained = new Set<string>();
-  const chunkSize = 1500;
-  for (let offset = 0; offset < items.length; offset += chunkSize) {
-    signal?.throwIfAborted();
-    const batch = items
-      .slice(offset, offset + chunkSize)
-      .map((m) => { m.added = added.get(m.id) ?? m.added; return { ...m }; });
-    const id = prefix + Math.floor(offset / chunkSize);
-    prepared.push({
-      id,
-      sourceId,
-      ...(await measured("catalog.encode", () => encode(batch))),
-      count: batch.length,
-      updated: Date.now(),
-    });
-    retained.add(id);
-    progress?.(Math.min(offset + chunkSize, items.length), items.length);
-    await new Promise((r) => setTimeout(r, 0));
-  }
+  const prepared = await buildChunks(sourceId, items, (m) => {
+    m.added = added.get(m.id) ?? m.added;
+    return { ...m };
+  }, progress, signal);
+  const retained = new Set(prepared.map((chunk) => chunk.id));
   signal?.throwIfAborted();
   await db.transaction("rw", db.media, db.catalog, db.sources, async () => {
     signal?.throwIfAborted();
@@ -519,7 +685,8 @@ export async function replaceCatalog(
     await db.catalog.bulkDelete(
       previous.filter((id) => !retained.has(id)),
     );
-    if (source) await db.sources.put(source);
+    if (source) await db.sources.put({ ...source, catalogLayout: CATALOG_LAYOUT });
+    else await db.sources.update(sourceId, { catalogLayout: CATALOG_LAYOUT });
   });
 }
 

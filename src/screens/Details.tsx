@@ -3,6 +3,8 @@ import { epgIndex, channelProgrammes, currentNext } from "../epg/association";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Media } from "../models";
 import { useStore } from "../app/store";
+import { useShallow } from "zustand/react/shallow";
+import { itemById } from "../app/itemIndex";
 import { db } from "../database/db";
 import { PosterImage } from "../components/PosterImage";
 import { withTmdb } from "../services/tmdbSync";
@@ -14,8 +16,11 @@ import {
   supportsMetadata,
   sourceEpisodes,
   sourceMetadata,
+  TMDB_AGE_RATING_VERSION,
+  tmdbDetails,
   tmdbSeasonImages,
 } from "../services/metadata";
+import { brazilianAgeRating } from "../models/ageRating";
 import { nowNext } from "../epg/xmltv";
 import { formatsFor, formatLabels } from "../player/formats";
 export function Details({
@@ -29,8 +34,13 @@ export function Details({
   onClose: () => void;
   onPlay: (m: Media, start?: number) => void;
 }) {
-  const { items, sources, settings, epg, patch } = useStore();
-  const latest = withTmdb(items.find((m) => m.id === item.id) || item, settings.tmdbEnabled);
+  const { items, sources, settings, epg, patch, ensureEpisodes } = useStore(
+    useShallow((s) => ({
+      items: s.items, sources: s.sources, settings: s.settings, epg: s.epg, patch: s.patch,
+      ensureEpisodes: s.ensureEpisodes,
+    })),
+  );
+  const latest = withTmdb(itemById(items, item.id) || item, settings.tmdbEnabled);
   const cover = usablePoster(latest.image, latest.title, sharedPosters) ||
     usablePoster(item.image, item.title, sharedPosters);
   const [episodePage, setEpisodePage] = useState(0);
@@ -41,6 +51,17 @@ export function Details({
       ?.querySelector<HTMLButtonElement>(".episode button:not(:disabled)")
       ?.focus());
   };
+  // Episódios ficam fora da abertura do app: são lidos do banco ao abrir a série.
+  const [episodesReady, setEpisodesReady] = useState(latest.kind !== "series");
+  useEffect(() => {
+    if (latest.kind !== "series") return;
+    let alive = true;
+    setEpisodesReady(false);
+    void ensureEpisodes(latest)
+      .catch(() => {})
+      .finally(() => { if (alive) setEpisodesReady(true); });
+    return () => { alive = false; };
+  }, [item.id]);
   const [season, setSeason] = useState(latest.season || 1),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
@@ -169,7 +190,28 @@ export function Details({
       controller.abort();
       clearTimeout(timeout);
     };
-  }, [item.id, settings.tmdbEnabled, settings.tmdbToken]);
+  }, [item.id, latest.providerTmdbId, settings.tmdbEnabled, settings.tmdbToken]);
+  useEffect(() => {
+    // Itens associados ao TMDB antes da classificação indicativa existir: completa só esse dado.
+    const tmdb = latest.tmdb;
+    if (!settings.tmdbEnabled || !settings.tmdbToken.trim() || !tmdb?.id ||
+        tmdb.ageRatingVersion === TMDB_AGE_RATING_VERSION || latest.episode ||
+        (latest.kind !== "movie" && latest.kind !== "series")) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    void tmdbDetails(tmdb.id, latest.kind === "series" ? "tv" : "movie", settings, controller.signal)
+      .then((details) => {
+        if (!controller.signal.aborted)
+          return patch(latest, { tmdb: { ...tmdb, ageRating: details.ageRating, ageRatingVersion: details.ageRatingVersion } });
+      })
+      .catch(() => {})
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      controller.abort();
+      clearTimeout(timeout);
+    };
+  }, [item.id, latest.tmdb?.id, settings.tmdbEnabled, settings.tmdbToken]);
+  const ageRating = brazilianAgeRating(latest.ageRating);
   const refreshEpisodes = async (signal?: AbortSignal, manageBusy = true) => {
     if (!source || !supportsMetadata(source)) return;
     if (manageBusy) setBusy(true);
@@ -232,13 +274,14 @@ export function Details({
       latest.episode ||
       !source ||
       !supportsMetadata(source) ||
+      !episodesReady ||
       related.length
     )
       return;
     const controller = new AbortController();
     void refreshEpisodes(controller.signal);
     return () => controller.abort();
-  }, [item.id]);
+  }, [item.id, episodesReady]);
   const guideIndex = useMemo(
     () => epgIndex(epg, settings.epgShift),
     [epg, settings.epgShift],
@@ -322,12 +365,21 @@ export function Details({
               </span>
               <h1>{latest.title}</h1>
               <p className="details-meta">
+                {ageRating && (
+                  <span
+                    className={`age-rating age-rating-${ageRating}`}
+                    role="img"
+                    aria-label={ageRating === "L" ? "Livre para todos os públicos" : `Não recomendado para menores de ${ageRating} anos`}
+                  >
+                    {ageRating}
+                  </span>
+                )}
                 {[
                   latest.year,
                   latest.duration
                     ? `${Math.round(latest.duration / 60000)} min`
                     : null,
-                  latest.ageRating,
+                  ageRating ? null : latest.ageRating,
                   latest.rating ? `${latest.rating.toFixed(1)} / 10` : null,
                 ]
                   .filter(Boolean)
@@ -582,7 +634,7 @@ export function Details({
                   )}
                 </>
               ) : (
-                <p>A fonte ainda não forneceu episódios estruturados.</p>
+                <p>{episodesReady ? "A fonte ainda não forneceu episódios estruturados." : "Carregando episódios…"}</p>
               )}
             </section>
           )}
