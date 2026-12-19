@@ -1,3 +1,4 @@
+import { sortChannels } from "../models/channelOrder";
 import { useTvNetworkServer } from "../lan/server";
 import { sharedPosterUrls, usablePoster } from "../services/artwork";
 import { useTmdbSync, withTmdb } from "../services/tmdbSync";
@@ -149,7 +150,7 @@ export function App() {
       },
       [visible],
     ),
-    live = useMemo(() => visible.filter((m) => m.kind === "live"), [visible]),
+    live = useMemo(() => sortChannels(visible.filter((m) => m.kind === "live")), [visible]),
     favorites = useMemo(() => visible.filter((m) => m.favorite), [visible]),
     continuing = useMemo(
       () =>

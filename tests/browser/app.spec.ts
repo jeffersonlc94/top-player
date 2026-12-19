@@ -1760,9 +1760,8 @@ test("guia virtualiza mil canais e mantém navegação por horário sem abrir v�
       })),
     );
     await useStore.getState().load();
-    (window as any).expectedGuideTitle = useStore
-      .getState()
-      .items.filter((m: any) => m.kind === "live")[25].title;
+    // Os canais aparecem em ordem de nome, não na ordem do banco.
+    (window as any).expectedGuideTitle = "Canal 0025";
   });
   await page.getByRole("button", { name: "◉ TV ao Vivo", exact: true }).click();
   await page

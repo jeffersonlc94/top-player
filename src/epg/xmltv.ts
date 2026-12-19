@@ -1,5 +1,14 @@
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import type { Programme } from "../models";
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+/** Só as entidades padrão do XML; as declaradas em DTD continuam recusadas. */
+export function decodeXml(value: string) {
+  return value.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d{1,7})|#x([\da-f]{1,6}));/gi, (raw, name, dec, hex) => {
+    if (name) return ENTITIES[name.toLowerCase()];
+    const code = dec ? Number(dec) : parseInt(hex, 16);
+    return code >= 32 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : raw;
+  });
+}
 export function xmltvTime(value: string) {
   const m = String(value).match(
     /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?(?:\s*(?:([+-])(\d{2})(\d{2})|Z|UTC|GMT))?$/,
@@ -43,13 +52,9 @@ export async function parseXMLTVStream(
     parseTagValue: false,
   });
   const label = (v: any): string =>
-    String(
-      Array.isArray(v)
-        ? label(v[0])
-        : typeof v === "object"
-          ? (v?.["#text"] ?? "")
-          : (v ?? ""),
-    ).slice(0, 12000);
+    Array.isArray(v)
+      ? label(v[0])
+      : decodeXml(String((typeof v === "object" ? v?.["#text"] : v) ?? "")).slice(0, 12000);
   const names = new Map<string, string[]>(),
     declared = new Set<string>();
   let buffer = "",
@@ -90,7 +95,7 @@ export async function parseXMLTVStream(
         throw Error("Registro XMLTV incompleto");
       const record = parser.parse(fragment)[tag];
       if (channel) {
-        const id = String(record["@id"] || "").trim();
+        const id = decodeXml(String(record["@id"] || "")).trim();
         if (id) {
           const values = (
             Array.isArray(record["display-name"])
@@ -111,7 +116,7 @@ export async function parseXMLTVStream(
           );
         }
       } else {
-        const id = String(record["@channel"] || "").trim(),
+        const id = decodeXml(String(record["@channel"] || "")).trim(),
           start = xmltvTime(record["@start"] || ""),
           end = xmltvTime(record["@stop"] || "");
         if (
