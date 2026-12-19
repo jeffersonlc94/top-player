@@ -314,7 +314,7 @@ Apache License
 
 ----------------------------------------
 
-fast-xml-parser 5.12.0
+fast-xml-parser 5.12.1
 
 MIT License
 
