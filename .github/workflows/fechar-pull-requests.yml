@@ -1,0 +1,20 @@
+name: Fechar pull requests
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  fechar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fechar com mensagem
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr close "$PR" --repo "$REPO" --comment "Obrigado pelo interesse no TOP PLAYER! Este repositório não aceita pull requests. Para relatar um problema ou sugerir uma melhoria, abra uma issue. Se quiser adaptar o projeto, fique à vontade para fazer um fork (licença MIT)."

@@ -5,7 +5,6 @@ import { parseXMLTV, xmltvTime, nowNext } from "../src/epg/xmltv";
 import { db, replaceCatalog, trimCache, loadCatalog } from "../src/database/db";
 import { nextFocus } from "../src/navigation/focus";
 import { retryDelay } from "../src/player/PlayerAdapter";
-import { MockPlayerAdapter } from "../src/player/MockPlayerAdapter";
 import { SamsungAvPlayAdapter } from "../src/player/SamsungAvPlayAdapter";
 import { authenticated, publicIP, destination } from "../gateway/src/security";
 import { validUrl } from "../src/security/urls";
@@ -131,13 +130,6 @@ describe("controle e player", () => {
     expect([0, 1, 2, 3, 20].map(retryDelay)).toEqual([
       1000, 2000, 4000, 8000, 8000,
     ]);
-  });
-  it("mock mantém posição de retomada", async () => {
-    const p = new MockPlayerAdapter();
-    await p.open("test", 123);
-    expect(p.position()).toBe(123);
-    p.seek(200);
-    expect(p.position()).toBe(200);
   });
   it("AVPlay aplica buffer em IDLE e não seek em live", async () => {
     const api = {

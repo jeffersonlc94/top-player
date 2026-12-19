@@ -1,0 +1,14 @@
+name: Sugestão de melhorias
+description: Sugira uma melhoria para o TOP PLAYER.
+title: "[Melhoria] "
+body:
+  - type: markdown
+    attributes:
+      value: "Não inclua URLs de listas, senhas ou tokens. O envio de uma sugestão não representa promessa de implementação ou prazo."
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Sugestão de melhorias
+      description: Qual dificuldade você deseja resolver e como a melhoria ajudaria?
+    validations:
+      required: true

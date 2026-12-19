@@ -12,7 +12,7 @@ test("controle, fonte direta, favorito e persistência", async ({ page }) => {
     page.getByRole("button", { name: "⌂ Início", exact: true }),
   ).toBeVisible();
   await page.screenshot({
-    path: "docs/screenshots/inicio.png",
+    path: "test-results/telas/inicio.png",
     fullPage: true,
   });
   await page
@@ -132,7 +132,7 @@ test("importa M3U e XMLTV, mostra guia e agrupa episódios", async ({
   await expect(
     page.getByRole("button", { name: /Programa de teste/ }).first(),
   ).toBeVisible();
-  await page.screenshot({ path: "docs/screenshots/guia.png", fullPage: true });
+  await page.screenshot({ path: "test-results/telas/guia.png", fullPage: true });
   await page.getByRole("button", { name: "▤ Séries", exact: true }).click();
   await page
     .getByRole("button", { name: /SÉRIE Série sintética Séries/ })
@@ -168,7 +168,7 @@ test("cores e estilo de legenda persistem sem seletor nativo na TV", async ({
     "Superior",
   );
   await page.screenshot({
-    path: "docs/screenshots/legendas.png",
+    path: "test-results/telas/legendas.png",
     fullPage: true,
   });
 });
@@ -633,7 +633,7 @@ test("categorias recolhem, seis capas, foco e posição são restaurados", async
   await expect(page.locator(".catalog-categories")).toBeVisible();
   await page.getByRole("button", { name: "Aventura 72", exact: true }).click();
   await page.screenshot({
-    path: "docs/screenshots/filmes.png",
+    path: "test-results/telas/filmes.png",
     fullPage: true,
   });
 });

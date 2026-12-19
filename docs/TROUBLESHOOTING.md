@@ -12,4 +12,3 @@
 - **VPN unknown:** wg pode estar indisponível, sem permissão ou sem interface configurada. Estado de peer não comprova roteamento. Veja documentação do gateway.
 - **Armazenamento:** não desinstale para atualizar se precisa preservar dados. IndexedDB pode ser apagado pelo sistema ou usuário. Não há backup/exportação nesta versão.
 
-Nenhum teste em TV física, stream de provedor real ou túnel WireGuard foi executado nesta entrega.

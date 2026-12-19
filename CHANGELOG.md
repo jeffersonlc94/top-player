@@ -22,14 +22,13 @@ Registros de implementação, atualizações e validações do projeto. As descr
 - TypeScript e build Vite: aprovados.
 - 26 testes Vitest: aprovados; parsers, normalização, XMLTV/fuso/associação, persistência, foco, backoff, mock e ciclo AVPlay simulado, URLs, autenticação e bloqueio de destinos, LRU de imagens e integração HTTP real da saúde/autenticação do gateway e recebimento único de configuração local.
 - 3 testes Playwright Chromium: aprovados; cadastro de fonte direta, favorito após recarregar, navegação/saída, teclado virtual, importação M3U/XMLTV, grade EPG e agrupamento de séries.
-- Captura de tela em `docs/screenshots/inicio.png`, inspecionada visualmente em 1920 px.
 - Auditoria npm sem vulnerabilidades conhecidas no momento da execução.
 
 ## Limitações e pendências reais
 
 Esta entrega é uma implementação inicial funcional, **não uma versão com todos os critérios de aceitação homologados**.
 
-- Pacote assinado com o perfil Samsung TopPlayer e instalado na Samsung UN43DU7700GXZD, que informou Tizen 9.0. A CLI confirmou a abertura do app. Navegação visual, codecs, AVPlay real, teclas, TLS/CORS e desempenho ainda precisam de validação na TV; os demais modelos não foram testados. SDK em `C:\Users\Jefferson\tizen-studio`; pacote em `dist/TopPlayer.wgt`.
+- Pacote assinado com o perfil Samsung TopPlayer e instalado na Samsung UN43DU7700GXZD, que informou Tizen 9.0. A CLI confirmou a abertura do app. Navegação visual, codecs, AVPlay real, teclas, TLS/CORS e desempenho ainda precisam de validação na TV; os demais modelos não foram testados.
 - Navegador usa somente codecs/HLS/DASH suportados nativamente; não inclui hls.js/dash.js. Samsung depende da compatibilidade AVPlay de cada modelo e fonte.
 - Muitos servidores Xtream retornam apenas IDs. Nesses casos o catálogo aparece, mas a reprodução exige uma URL explícita/documentada fornecida pela fonte. O botão Atualizar detalhes do filme consulta `get_vod_info` quando disponível.
 - A grade EPG cobre janelas navegáveis de 6 horas, com 20 canais por página; também permite arquivo XMLTV local de até 64 MB associado à primeira fonte ativa. Datas sem offset explícito são ignoradas para evitar atribuir fuso incorreto.
@@ -122,7 +121,7 @@ A associação verifica a duração, a quantidade de faixas por tipo e os metada
 
 ## Versão 1.11.0
 
-As versões 1.6 a 1.10 estão registradas em `docs/` (por exemplo, `docs/epg-guide-1.9.0.md` e `docs/content-separation-1.10.0.md`). A partir desta versão, o número vem só do `package.json`: o app, o painel web e o `config.xml` empacotado o leem dali.
+A partir desta versão, o número vem só do `package.json`: o app, o painel web e o `config.xml` empacotado o leem dali.
 
 - **Classificação indicativa:** selo colorido (L, 10, 12, 14, 16, 18) na sinopse. A classificação vem da lista ou do TMDB (Brasil e, na falta dela, EUA, convertida para a escala brasileira). Quando a lista informa o `tmdb_id`, ele é usado direto, sem busca por título.
 - **Controle dos pais:** conteúdo classificado como 18 (inclusive pelo TMDB) é bloqueado mesmo fora das pastas escolhidas. O bloqueio após 5 PINs errados fica salvo no aparelho e a espera dobra a cada nova sequência de erros, até 60 minutos.

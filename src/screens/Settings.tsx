@@ -764,9 +764,9 @@ export function SettingsScreen({
           {tab === "Sobre" && (
             <section>
               <h2>TOP PLAYER {__APP_VERSION__}</h2>
-              <p>Desenvolvido por Jefferson Leite Costa.</p>
+              <p>Desenvolvido por Jefferson Leite Costa. Código aberto sob a licença MIT.</p>
               <h3>Aviso sobre conteúdo</h3>
-              <p><strong>O TOP PLAYER não vende assinaturas de TV nem fornece canais, listas IPTV ou vídeos.</strong></p>
+              <p><strong>O TOP PLAYER é apenas um reprodutor de mídia M3U. Não vende assinaturas de TV nem fornece canais, listas IPTV ou vídeos.</strong></p>
               <p>O aplicativo reproduz as fontes adicionadas pelo usuário.</p>
               <h3>Créditos e licenças</h3>
               <p>Tizen-IPTV-Player · Copyright © 2026 Rusty24h · Licença MIT</p>

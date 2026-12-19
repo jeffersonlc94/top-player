@@ -238,30 +238,6 @@ export function episodeRows(s: Source, m: Media, data: { episodes?: Record<strin
   return items;
 }
 
-export async function movieInfo(
-  source: Source,
-  item: Media,
-): Promise<Partial<Media>> {
-  const data = await xtream(source, "get_vod_info", {
-    vod_id: item.externalId,
-  });
-  const info = data.info || {};
-  const raw = data.movie_data?.direct_source || data.movie_data?.stream_url;
-  return {
-    description: typeof info.plot === "string" ? info.plot : item.description,
-    image: info.movie_image || item.image,
-    year:
-      typeof info.releasedate === "string"
-        ? info.releasedate.slice(0, 4)
-        : item.year,
-    duration:
-      Number(info.duration_secs) > 0
-        ? Number(info.duration_secs) * 1000
-        : item.duration,
-    ...(raw ? { url: validUrl(raw, source.allowHttp).href } : {}),
-  };
-}
-
 export function xtreamStreamUrl(
   s: Source,
   kind: "live" | "movie" | "series",

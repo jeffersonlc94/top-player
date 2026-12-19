@@ -1,0 +1,27 @@
+name: Reportar problema
+description: Descreva um erro encontrado no TOP PLAYER.
+title: "[Problema] "
+body:
+  - type: markdown
+    attributes:
+      value: "Não publique URLs de listas, usuários, senhas, tokens nem a Device Key da TV. O TOP PLAYER é apenas um reprodutor: pedidos de listas ou canais serão fechados. Este projeto é gratuito e não oferece prazo garantido de atendimento."
+  - type: textarea
+    id: problem
+    attributes:
+      label: O que aconteceu?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Resultado esperado
+  - type: input
+    id: version
+    attributes:
+      label: Versão do TOP PLAYER, modelo da TV e versão do Tizen
