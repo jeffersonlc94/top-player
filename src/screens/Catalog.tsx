@@ -9,6 +9,8 @@ import { useStore } from "../app/store";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Kind, Media } from "../models";
 import { MediaCard } from "../components/MediaCard";
+import { SearchPad, focusSearchPad } from "../components/SearchPad";
+import { titleMatcher } from "../models/searchText";
 const titleOrder = new Intl.Collator("pt-BR");
 export function Catalog({
   title,
@@ -51,6 +53,7 @@ export function Catalog({
     );
   const root = useRef<HTMLDivElement>(null),
     searchTrigger = useRef<HTMLButtonElement>(null),
+    searchBack = useRef<HTMLButtonElement>(null),
     lastCard = useRef<string>(saved.selected || ""),
     lastQuery = useRef(query);
   const [parentalRequest, setParentalRequest] = useState<ParentalRequest>();
@@ -112,7 +115,8 @@ export function Catalog({
     setSearchOpen(false);
     setQuery("");
     setSearch("");
-    searchTrigger.current?.focus();
+    // O botão volta à lateral só depois que o teclado sai da tela.
+    requestAnimationFrame(() => searchTrigger.current?.focus());
   };
   useEffect(() => {
     const back = (e: Event) => {
@@ -129,7 +133,8 @@ export function Catalog({
   }, [expanded, searchOpen]);
   useEffect(() => {
     requestAnimationFrame(() => {
-      if (expanded)
+      if (searchOpen) focusSearchPad(root.current);
+      else if (expanded)
         root.current
           ?.querySelector<HTMLElement>(".catalog-categories button")
           ?.focus();
@@ -205,15 +210,13 @@ export function Catalog({
     return map;
   }, [base]);
   const rows = useMemo(
-    () =>
-      (category === "Todas" ? base : categoryIndex.get(category) || [])
+    () => {
+      const matches = titleMatcher(search);
+      return (category === "Todas" ? base : categoryIndex.get(category) || [])
         .filter(
           (m) =>
             (category === "Todas" || m.category === category) &&
-            (!search ||
-              m.title
-                .toLocaleLowerCase("pt-BR")
-                .includes(search.toLocaleLowerCase("pt-BR"))),
+            matches(m.title),
         )
         .sort((a, b) =>
           sort === "alpha"
@@ -221,10 +224,11 @@ export function Catalog({
             : mode === "continue"
               ? (b.lastWatched || 0) - (a.lastWatched || 0)
               : b.added - a.added,
-        ),
+        );
+    },
     [base, categoryIndex, category, search, sort, mode],
   );
-  useWholeRows(root, `${expanded}:${categoryPage}:${categories.length}`);
+  useWholeRows(root, `${expanded}:${searchOpen}:${categoryPage}:${categories.length}`);
   const choose = (name: string, nextMode = "all") => {
     const folders = lockedCategories.get(name);
     if (folders?.size) {
@@ -262,11 +266,7 @@ export function Catalog({
           return;
         }
         setSearchOpen(true);
-        requestAnimationFrame(() =>
-          root.current
-            ?.querySelector<HTMLInputElement>(".compact-search input")
-            ?.focus(),
-        );
+        requestAnimationFrame(() => focusSearchPad(root.current));
       }}
     >
       ⌕ Pesquisar
@@ -416,7 +416,7 @@ export function Catalog({
   return (
     <div
       ref={root}
-      className={`catalog-screen ${expanded ? "categories-open" : "categories-closed"}`}
+      className={`catalog-screen ${expanded || searchOpen ? "categories-open" : "categories-closed"}`}
       onFocusCapture={(e) => {
         const card = (e.target as HTMLElement).closest<HTMLElement>(".card");
         if (card) {
@@ -440,13 +440,37 @@ export function Catalog({
           if (index % columns === 0) {
             e.preventDefault();
             e.stopPropagation();
-            openCategories();
+            if (searchOpen) focusSearchPad(root.current);
+            else openCategories();
           }
         }
       }}
     >
       {brand && <div className="topline catalog-brand">{brand}</div>}
-      {expanded && (
+      {searchOpen && (
+        <aside className="catalog-categories catalog-search surface">
+          <input
+            data-search-field
+            aria-label="Pesquisar títulos"
+            placeholder="Pesquisar títulos…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <button ref={searchBack} onClick={closeSearch}>← Categorias</button>
+          <SearchPad
+            value={query}
+            onChange={setQuery}
+            onExit={(direction) => {
+              if (direction === "up") searchBack.current?.focus();
+              if (direction !== "right") return;
+              const card = root.current?.querySelector<HTMLElement>(".card");
+              card?.focus();
+              return !!card;
+            }}
+          />
+        </aside>
+      )}
+      {expanded && !searchOpen && (
         <aside className={continuous ? "catalog-categories catalog-sidebar-full surface" : "catalog-categories surface"}>
           {showCategoriesButton ? <h2>Categorias</h2> : searchButton}
           <div className="category-scroll">
@@ -561,17 +585,6 @@ export function Catalog({
               </TVSelect>
             </div>
           </div>
-          {searchOpen && (
-            <label className="compact-search">
-              Pesquisar títulos
-              <input
-                aria-label="Pesquisar títulos"
-                placeholder="Pesquisar títulos…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-          )}
         </div>
         <div className="catalog-results">
           {rows.length ? (
@@ -611,7 +624,7 @@ export function Catalog({
             </div>
           )}
           <p className="remote-hint">
-            ← Categorias · OK Detalhes · Voltar Retornar
+            ← {searchOpen ? "Teclado" : "Categorias"} · OK Detalhes · Voltar Retornar
           </p>
         </div>
       </div>

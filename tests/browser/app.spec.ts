@@ -59,8 +59,10 @@ test("controle, fonte direta, favorito e persistência", async ({ page }) => {
 });
 test("teclado virtual por OK e restauração por Voltar", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "⌕ Pesquisar" }).click();
-  const input = page.getByRole("textbox", { name: "Pesquisar por título" });
+  await page.getByRole("button", { name: "⚙ Configurações", exact: true }).click();
+  await page.getByRole("button", { name: "Listas IPTV", exact: true }).click();
+  await page.getByRole("button", { name: "+ Adicionar fonte", exact: true }).click();
+  const input = page.getByLabel("Nome da lista", { exact: true });
   await input.focus();
   await page.keyboard.press("Enter");
   await expect(
@@ -515,6 +517,18 @@ test("prévia e tela cheia compartilham a mesma sessão AVPlay", async ({
     /show-controls/,
     { timeout: 8000 },
   );
+  // Com os controles escondidos, o primeiro OK só mostra e foca Pausar; o segundo pausa.
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".player-fullscreen")).toHaveClass(/show-controls/);
+  await expect(page.getByRole("button", { name: "Pausar", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Reproduzir", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Pausar", exact: true })).toBeFocused();
+  await expect(page.locator(".player-fullscreen")).not.toHaveClass(
+    /show-controls/,
+    { timeout: 8000 },
+  );
   await page.keyboard.press("ArrowUp");
   await expect(page.locator(".player-fullscreen")).toHaveClass(/show-controls/);
   await expect(slider).toHaveAttribute("aria-valuemax", "600");
@@ -616,7 +630,7 @@ test("categorias recolhem, seis capas, foco e posição são restaurados", async
         (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
       ),
   ).toBe(6);
-  await expect(page.locator(".compact-search")).toHaveCount(0);
+  await expect(page.locator(".search-pad")).toHaveCount(0);
   await page.getByRole("button", { name: "Próxima →", exact: true }).click();
   const first = page.locator(".card").first();
   await expect(first).toBeFocused();
@@ -812,9 +826,10 @@ test("primeiro canal dá acesso aos controles superiores e volta às categorias 
   await page
     .getByRole("button", { name: "Pesquisar canais", exact: true })
     .click();
-  await expect(
-    page.getByRole("textbox", { name: "Pesquisar canais" }),
-  ).toBeFocused();
+  const pad = page.getByRole("group", { name: "Teclado da pesquisa" });
+  await expect(pad.getByRole("button", { name: "a", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("button", { name: "Pesquisar canais" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(
     page.getByRole("textbox", { name: "Pesquisar canais" }),

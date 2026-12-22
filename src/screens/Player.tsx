@@ -625,13 +625,14 @@ export function Player({
       if (preview || controls || e.key !== "Enter") return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      setControls(true);
+      controlsActivity.current();
       requestAnimationFrame(() =>
         host.current?.querySelector<HTMLElement>(".play-toggle")?.focus(),
       );
     };
-    document.addEventListener("keydown", show, true);
-    return () => document.removeEventListener("keydown", show, true);
+    // Em window: roda antes do ouvinte que mostra os controles e refaz este efeito.
+    window.addEventListener("keydown", show, true);
+    return () => window.removeEventListener("keydown", show, true);
   }, [controls, preview]);
   useEffect(() => {
     if (!trackMenu) return;

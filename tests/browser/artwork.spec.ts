@@ -361,23 +361,17 @@ for (const [kind, label] of [["movie", "▣ Filmes"], ["series", "▤ Séries"]]
     const searchButton = page.locator(".catalog-categories").getByRole("button", { name: "⌕ Pesquisar", exact: true });
     await searchButton.click();
     const search = page.getByRole("textbox", { name: "Pesquisar títulos" });
-    await expect(search).toBeFocused();
+    const keyboard = page.getByRole("group", { name: "Teclado da pesquisa" });
+    const firstKey = keyboard.getByRole("button", { name: "a", exact: true });
+    await expect(firstKey).toBeFocused();
+    await search.focus();
     await page.keyboard.press("Enter");
-    const keyboard = page.locator(".keyboard-layer");
-    await expect(keyboard).toBeVisible();
+    await expect(firstKey).toBeFocused();
+    await expect(page.locator(".keyboard-layer")).toHaveCount(0);
     await expect(search).toHaveJSProperty("readOnly", true);
-    await keyboard.getByRole("button", { name: "a", exact: true }).click();
-    await page.evaluate(() => {
-      for (const repeat of [false, true]) {
-        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", {
-          keyCode: 10009, bubbles: true, cancelable: true, repeat,
-        }));
-      }
-    });
-    await expect(keyboard).toBeHidden();
-    await expect(search).toBeFocused();
-    await expect(search).toHaveValue("a");
-    await expect(category).toHaveAttribute("aria-pressed", "true");
+    for (const key of ["z", "q", "x"])
+      await keyboard.getByRole("button", { name: key, exact: true }).click();
+    await expect(search).toHaveValue("zqx");
     await expect(page.locator(".card")).toHaveCount(0);
     await page.evaluate(() => {
       document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", {

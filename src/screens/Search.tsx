@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { SearchPad, focusSearchPad } from "../components/SearchPad";
+import { searchText, titleMatcher } from "../models/searchText";
 import { MediaCard } from "../components/MediaCard";
 import type { Media } from "../models";
 
@@ -7,10 +9,6 @@ const filters = [
   ["movie", "Filmes"],
   ["series", "Séries"],
 ] as const;
-
-function normalize(text: string) {
-  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-}
 
 export function Search({
   items,
@@ -27,16 +25,22 @@ export function Search({
   const searchControls = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<number | undefined>(undefined);
+  // A tecla responde na hora; a filtragem do catálogo vem em seguida.
+  const term = useDeferredValue(query);
+  const updateQuery = (value: string) => {
+    setQuery(value);
+    setLimit(36);
+  };
   const results = useMemo(() => {
-    const term = normalize(query.trim());
-    if (!term) return [];
+    if (!searchText(term)) return [];
+    const matches = titleMatcher(term);
     return items.filter(
       (item) =>
         (item.kind === "movie" || (item.kind === "series" && !item.episode)) &&
         (kind === "all" || item.kind === kind) &&
-        normalize(item.title).includes(term),
+        matches(item.title),
     );
-  }, [items, kind, query]);
+  }, [items, kind, term]);
 
   useEffect(() => {
     const target = more.current;
@@ -62,12 +66,11 @@ export function Search({
   return (
     <section className="title-search" onKeyDownCapture={(event) => {
       const target = event.target as HTMLElement;
-      if (event.key === "ArrowDown" && searchControls.current?.contains(target)) {
+      if (event.key === "ArrowDown" && searchControls.current?.contains(target) &&
+          !target.closest(".search-pad")) {
         event.preventDefault();
         event.stopPropagation();
-        if (target === searchInput.current)
-          (grid.current?.firstElementChild as HTMLElement | null)?.focus();
-        else searchInput.current?.focus();
+        focusSearchPad(event.currentTarget);
         return;
       }
       if (event.key === "ArrowUp" && target === searchInput.current) {
@@ -109,12 +112,23 @@ export function Search({
           aria-label="Pesquisar por título"
           placeholder="Digite o nome de um filme ou série"
           value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setLimit(36);
+          data-search-field
+          onChange={(event) => updateQuery(event.target.value)}
+        />
+        <SearchPad
+          value={query}
+          onChange={updateQuery}
+          onExit={(direction) => {
+            if (direction === "up")
+              searchControls.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+            if (direction !== "right") return;
+            const card = grid.current?.firstElementChild as HTMLElement | null;
+            card?.focus();
+            return !!card;
           }}
         />
       </div>
+      <div className="title-search-results">
       <p role="status">
         {query.trim()
           ? results.length
@@ -130,6 +144,7 @@ export function Search({
         </div>
       )}
       {limit < results.length && <div ref={more} aria-hidden="true" />}
+      </div>
     </section>
   );
 }

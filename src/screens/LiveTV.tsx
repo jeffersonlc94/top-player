@@ -8,6 +8,8 @@ import { Guide, GuideBoundary, guideClock } from "../components/Guide";
 import { currentNext } from "../epg/association";
 import { useVisibleEpg } from "../epg/repository";
 import { useStore } from "../app/store";
+import { SearchPad, focusSearchPad } from "../components/SearchPad";
+import { titleMatcher } from "../models/searchText";
 const clock = (time: number) =>
   new Date(time).toLocaleTimeString("pt-BR", {
     hour: "2-digit",
@@ -86,8 +88,9 @@ export function LiveTV({
     return map;
   }, [items]);
   const channels = useMemo(
-    () =>
-      (category === "Todas" || category === "★ Favoritos"
+    () => {
+      const matches = titleMatcher(query);
+      return (category === "Todas" || category === "★ Favoritos"
         ? items
         : categoryIndex.get(category) || []
       ).filter(
@@ -96,11 +99,9 @@ export function LiveTV({
           (category === "Todas" || category === "★ Favoritos"
             ? category === "Todas" || m.favorite
             : m.category === category) &&
-          (!query ||
-            m.title
-              .toLocaleLowerCase("pt-BR")
-              .includes(query.toLocaleLowerCase("pt-BR"))),
-      ),
+          matches(m.title),
+      );
+    },
     [items, categoryIndex, category, query],
   );
   const guideChannels = useMemo(
@@ -338,7 +339,7 @@ export function LiveTV({
                   ★ Favoritos <b>{items.filter((m) => m.favorite).length}</b>
                 </button>
                 {categories
-                  .filter(([name]) => name.toLowerCase().includes(categoryQuery.trim().toLowerCase()))
+                  .filter(([name]) => titleMatcher(categoryQuery)(name))
                   .map(([name, count]) => (
                     <button
                       key={name}
@@ -366,11 +367,7 @@ export function LiveTV({
                   aria-expanded={searchOpen}
                   onClick={() => {
                     setSearchOpen((v) => !v);
-                    requestAnimationFrame(() =>
-                      root.current
-                        ?.querySelector<HTMLInputElement>(".live-search input")
-                        ?.focus(),
-                    );
+                    requestAnimationFrame(() => focusSearchPad(root.current));
                   }}
                 >
                   ⌕
@@ -381,12 +378,26 @@ export function LiveTV({
               {searchOpen && (
                 <div className="live-search">
                   <input
+                    data-search-field
                     aria-label="Pesquisar canais"
                     placeholder="Pesquisar canais…"
                     value={query}
                     onChange={(e) => {
                       setQuery(e.target.value);
                       setPage(0);
+                    }}
+                  />
+                  <SearchPad
+                    value={query}
+                    columns={12}
+                    onChange={(value) => {
+                      setQuery(value);
+                      setPage(0);
+                    }}
+                    onExit={(direction) => {
+                      if (direction === "up") searchButton.current?.focus();
+                      if (direction === "down")
+                        root.current?.querySelector<HTMLElement>(".live-channel")?.focus();
                     }}
                   />
                 </div>
@@ -411,8 +422,7 @@ export function LiveTV({
                           const direction = e.key === "ArrowDown" ? 1 : -1;
                           const position = page * 30 + i + direction;
                           if (position < 0) {
-                            (root.current?.querySelector<HTMLInputElement>(".live-search input") ||
-                              categoriesButton.current)?.focus();
+                            if (!focusSearchPad(root.current)) categoriesButton.current?.focus();
                             return;
                           }
                           if (position >= channels.length) return;

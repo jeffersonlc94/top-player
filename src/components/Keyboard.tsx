@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { focusSearchPad } from "./SearchPad";
 type KeyboardField = HTMLInputElement | HTMLTextAreaElement;
 export function Keyboard() {
   const [target, setTarget] = useState<KeyboardField | null>(null),
@@ -36,6 +37,13 @@ export function Keyboard() {
             ["text", "url", "password", "search", "email", "tel", "number"].includes(e.target.type)))
       )
         return;
+      if (e.target.hasAttribute("data-search-field")) {
+        // A pesquisa tem teclado próprio na tela; OK no campo leva até ele.
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        focusSearchPad(document);
+        return;
+      }
       if (e.target.hasAttribute("data-edit-on-focus") || e.target.hasAttribute("data-inline-keyboard")) return;
       e.preventDefault();
       e.stopImmediatePropagation();
